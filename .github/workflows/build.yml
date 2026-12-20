@@ -101,5 +101,5 @@ jobs:
           (cd windows && zip -qr ../androliz-Windows-x64.zip .)
           sha256sum androliz-x86_64.pkg.tar.zst androliz-Windows-x64.zip > SHA256SUMS
           gh release create "$tag" --target "$GITHUB_SHA" --title "androliz $tag" \
-            --notes 'Arch Linux x86_64 и Windows x64. При первом запуске подтвердите условия Android SDK для загрузки Android 15 с Google Play. Управление в окне androliz, полноэкранный режим по F11. Инструкция по установке в README.' \
+            --notes 'Чёрное оформление, монохромная библиотека и тёмная тема Android. Arch Linux x86_64 и Windows x64. При первом запуске подтвердите условия Android SDK для загрузки Android 15 с Google Play. Управление в окне androliz, полноэкранный режим по F11. Инструкция по установке в README.' \
             androliz-x86_64.pkg.tar.zst androliz-Windows-x64.zip SHA256SUMS

@@ -2,21 +2,21 @@
 #include <QtWidgets>
 
 namespace Style {
-inline QIcon icon(QString name, QColor color=QColor("#d4d7e5")) {
+inline QIcon icon(QString name, QColor color=QColor("#d5d5d5")) {
     QPixmap img(96,96);img.fill(Qt::transparent);
     QPainter p(&img);p.setRenderHint(QPainter::Antialiasing);p.scale(4,4);
     p.setPen(QPen(color,1.8,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
     if(name=="brand"){
         p.setPen(Qt::NoPen);
-        p.setBrush(QColor("#bbff72"));p.drawRoundedRect(QRectF(0,0,24,24),7,7);
-        p.setBrush(QColor("#101413"));p.drawEllipse(QPointF(11,13),6,6);
+        p.setBrush(QColor("#f8f8f8"));p.drawRoundedRect(QRectF(0,0,24,24),7,7);
+        p.setBrush(QColor("#030303"));p.drawEllipse(QPointF(11,13),6,6);
         p.drawRoundedRect(QRectF(15,5,4,14),2,2);
-        p.setBrush(QColor("#bbff72"));p.drawEllipse(QPointF(11,13),2.6,2.6);
+        p.setBrush(QColor("#f8f8f8"));p.drawEllipse(QPointF(11,13),2.6,2.6);
     }else if(name=="market"){
-        p.setPen(Qt::NoPen);p.setBrush(QColor("#42befe"));p.drawPolygon(QPolygonF{{3,1},{14,12},{3,23}});
-        p.setBrush(QColor("#60e5a0"));p.drawPolygon(QPolygonF{{3,1},{17,9},{14,12}});
-        p.setBrush(QColor("#ff6771"));p.drawPolygon(QPolygonF{{3,23},{14,12},{17,15}});
-        p.setBrush(QColor("#ffcc51"));p.drawPolygon(QPolygonF{{14,12},{17,9},{22,12},{17,15}});
+        p.setPen(Qt::NoPen);p.setBrush(QColor("#ffffff"));p.drawPolygon(QPolygonF{{3,1},{14,12},{3,23}});
+        p.setBrush(QColor("#bcbcbc"));p.drawPolygon(QPolygonF{{3,1},{17,9},{14,12}});
+        p.setBrush(QColor("#909090"));p.drawPolygon(QPolygonF{{3,23},{14,12},{17,15}});
+        p.setBrush(QColor("#dedede"));p.drawPolygon(QPolygonF{{14,12},{17,9},{22,12},{17,15}});
     }else if(name=="settings"){
         for(int i:{6,12,18}) {
             int x=i==12?15:9;
@@ -46,47 +46,68 @@ inline QIcon icon(QString name, QColor color=QColor("#d4d7e5")) {
 class Stage:public QWidget {
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);
-        QRadialGradient g(width()*.49,height()*.45,qMax(width(),height())*.61);
-        g.setColorAt(0,QColor("#333244"));g.setColorAt(1,QColor("#11131a"));
-        p.fillRect(rect(),g);p.setPen(QColor(210,209,249,29));
-        for(int i=10;i<width();i+=21)for(int j=10;j<height();j+=21)p.drawPoint(i,j);
+        p.fillRect(rect(),Qt::black);
+    }
+};
+class MemoryBox:public QSpinBox {
+    void paintEvent(QPaintEvent *event) override {
+        QSpinBox::paintEvent(event);
+        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(QColor("#bababa"),1.5,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        p.translate(width()-13,height()/2);
+        p.drawPolyline(QPolygonF{{-3,-5},{0,-8},{3,-5}});
+        p.drawPolyline(QPolygonF{{-3,5},{0,8},{3,5}});
+    }
+};
+class DeviceMenu:public QComboBox {
+    void paintEvent(QPaintEvent *event) override {
+        QComboBox::paintEvent(event);
+        QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(QColor("#adadad"),1.5,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+        p.translate(width()-17,height()/2);
+        p.drawPolyline(QPolygonF{{-4,-2},{0,2},{4,-2}});
     }
 };
 inline QString sheet() {
     return R"(
-    QWidget { color:#f2f4fa; font-size:14px; background:transparent; }
-    QWidget#main, QDialog, QMessageBox, QMenu, QComboBox QAbstractItemView {background:#191c24}
-    QWidget#left {background:#191c24;border-right:1px solid #2c303b}
-    QWidget#toolbar {background:#161820;border-bottom:1px solid #2c303b}
-    QWidget#nav {background:#242730;border:1px solid #353945;border-radius:20px}
-    QLabel#brand {font-size:24px;font-weight:750;letter-spacing:-1px}
-    QLabel#heading {font-weight:600;font-size:15px}
-    QLabel#hint {color:#b4bacb;font-size:12px}
+    QWidget { color:#efefef; font-size:14px; background:transparent;
+        selection-color:#000;selection-background-color:#eee }
+    QWidget#main, QWidget#toolbar {background:#000}
+    QDialog, QMessageBox, QMenu, QComboBox QAbstractItemView {background:#0b0b0b}
+    QWidget#left {background:#090909;border-right:1px solid #222}
+    QWidget#nav {background:#0c0c0c;border:1px solid #272727;border-radius:19px}
+    QFrame#rule {background:#242424;border:0}
+    QLabel#brand {font-size:23px;font-weight:700;letter-spacing:-1px}
+    QLabel#heading {font-weight:600;letter-spacing:1.6px;color:#a6a6a6;font-size:11px}
+    QLabel#hint {color:#a1a1a1;font-size:12px}
     QPushButton,QLineEdit,QComboBox,QSpinBox,QPlainTextEdit {
-        background:#242831;border:1px solid #353a48;border-radius:9px;padding:9px 10px}
+        background:#131313;border:1px solid #272727;border-radius:9px;padding:9px 10px}
     QPushButton {font-weight:500}
-    QPushButton:hover {background:#313646;border-color:#485064}
-    QPushButton:pressed {background:#3a4055}
-    QPushButton#go {background:#baff76;border:0;color:#141b11;font-weight:650;padding:11px}
-    QPushButton#go:hover {background:#d0ff9d}
-    QPushButton#sub {text-align:left;padding:9px 12px}
-    QPushButton#flat {border:0;background:transparent;padding:5px}
-    QPushButton#flat:hover {background:#393f4e}
-    QPushButton:disabled,QPushButton#go:disabled {background:#20232b;color:#858b99}
-    QLineEdit:focus,QComboBox:focus {border:1px solid #a6d88c}
-    QCheckBox {spacing:8px;color:#c5cbd7}
-    QCheckBox::indicator {width:13px;height:13px;border:1px solid #687383;border-radius:4px;background:#1f242e}
-    QCheckBox::indicator:checked {background:#baff76;border:2px solid #4d6544}
-    QComboBox::drop-down {width:24px;border:0}
-    QComboBox QAbstractItemView {selection-background-color:#393f4e;selection-color:white}
+    QPushButton:hover {background:#212121;border-color:#404040}
+    QPushButton:pressed {background:#303030}
+    QPushButton#go {background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 #262626,stop:1 #141414);
+        color:#fff;border:1px solid #505050;border-radius:12px;font-weight:600;padding:12px 4px}
+    QPushButton#go:hover {background:#303030;border-color:#909090}
+    QPushButton#sub {color:#ddd;font-size:13px;border-radius:10px;padding:10px 3px}
+    QPushButton#flat {border:1px solid transparent;background:transparent;padding:4px}
+    QPushButton#flat:hover {background:#222}
+    QPushButton:disabled,QPushButton#go:disabled {background:#0d0d0d;color:#818181;border-color:#1d1d1d}
+    QPushButton:focus,QLineEdit:focus,QComboBox:focus,QSpinBox:focus {border:1px solid #858585}
+    QCheckBox {spacing:9px;color:#c5c5c5;font-size:13px}
+    QCheckBox::indicator {width:13px;height:13px;border:1px solid #646464;border-radius:4px;background:#141414}
+    QCheckBox::indicator:checked {background:#eee;border:2px solid #555}
+    QSpinBox::up-button,QSpinBox::down-button {width:23px;border:0;background:transparent}
+    QComboBox#device {background:#0c0c0c;padding:8px 26px 8px 12px;border:1px solid #222}
+    QComboBox#device::drop-down {width:22px;border:none}
+    QComboBox QAbstractItemView {selection-background-color:#333;selection-color:white}
     QListWidget {border:none;outline:none}
-    QListWidget::item {border-radius:8px;padding:6px 7px}
-    QListWidget::item:hover,QListWidget::item:selected {background:#2c313c}
-    QScrollBar:vertical {width:6px;background:transparent}
-    QScrollBar::handle:vertical {background:#464c60;border-radius:3px;min-height:22px}
+    QListWidget::item {border-radius:8px;padding:6px 5px}
+    QListWidget::item:hover,QListWidget::item:selected {background:#1b1b1b;color:white}
+    QScrollBar:vertical {width:5px;background:transparent}
+    QScrollBar::handle:vertical {background:#444;border-radius:2px;min-height:22px}
     QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {height:0}
-    QPlainTextEdit {background:#0b1019;color:#b6cadd;font-family:monospace;font-size:13px}
-    QToolTip {color:white;background:#2c3240;border:1px solid #3c4656;padding:4px}
+    QPlainTextEdit {background:#030303;color:#c5c5c5;font-family:monospace;font-size:13px}
+    QToolTip {color:white;background:#151515;border:1px solid #454545;padding:5px}
     )";
 }
 }

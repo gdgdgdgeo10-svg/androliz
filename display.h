@@ -182,37 +182,56 @@ class AndroidScreen : public QWidget {
             p.setPen(Qt::NoPen);p.setBrush(QColor(0,0,0,8));
             p.drawRoundedRect(r.adjusted(-i,-i,i,i),i+8,i+8);
         }
-        p.setPen(QPen(QColor("#46505e"),1));p.setBrush(QColor("#080b0f"));
+        p.setPen(QPen(QColor("#484848"),1));p.setBrush(QColor("#090909"));
         p.drawRoundedRect(r.adjusted(-5,-5,5,5),14,14);
         if(!frame.isNull()) { p.drawImage(r,frame);return; }
         p.translate(r.topLeft());p.scale(r.width()/480.,r.height()/854.);
         QPainterPath clip;clip.addRoundedRect(QRectF(0,0,480,854),14,14);p.setClipPath(clip);
-        QLinearGradient sky(0,0,0,700);
-        sky.setColorAt(0,QColor("#403077"));sky.setColorAt(.42,QColor("#cb6b88"));
-        sky.setColorAt(.68,QColor("#ffa979"));sky.setColorAt(1,QColor("#302352"));
-        p.fillRect(QRect(0,0,480,854),sky);
+        p.fillRect(QRect(0,0,480,854),Qt::black);
+        // Backlit horizon and a monochrome corona around the unlit disc.
+        QRadialGradient halo(240,409,287);
+        halo.setColorAt(0,Qt::black);halo.setColorAt(.46,QColor("#cccccc"));
+        halo.setColorAt(.49,QColor("#505050"));halo.setColorAt(.57,QColor("#282828"));
+        halo.setColorAt(.76,QColor("#0c0c0c"));halo.setColorAt(1,Qt::black);
+        p.fillRect(QRect(0,100,480,600),halo);
+        QRandomGenerator stars(1427);
         p.setPen(Qt::NoPen);
-        for(int i=0;i<60;i++){
-            p.setBrush(QColor(255,244,227,75+(i*137)%165));
-            p.drawEllipse(QPointF((97*i+21)%480,(i*73+20)%270),i%4?1.:2.,i%4?1.:2.);
+        for(int i=0;i<330;++i){
+            const int x=stars.bounded(480),y=stars.bounded(630);
+            p.setBrush(QColor(255,255,255,stars.bounded(40,190)));
+            double radius=stars.bounded(10)==0?1.3:0.65;
+            p.drawEllipse(QPointF(x,y),radius,radius);
         }
-        QLinearGradient sun(0,245,0,460);
-        sun.setColorAt(0,QColor("#fff6bd"));sun.setColorAt(1,QColor("#ffb071"));
-        p.setBrush(sun);p.drawEllipse(QPointF(304,360),101,101);
-        auto ridge=[&](QColor c,QPolygonF shape){p.setBrush(c);shape<<QPointF(480,854)<<QPointF(0,854);p.drawPolygon(shape);};
-        ridge("#ac516b",{{0,405},{64,365},{98,388},{123,379},{220,440},{273,421},{310,429},{414,372},{480,393}});
-        ridge("#663b69",{{0,372},{65,392},{106,448},{136,453},{198,501},{262,464},{312,476},{413,415},{480,389}});
-        ridge("#392b58",{{0,467},{69,488},{149,541},{217,559},{305,512},{367,499},{480,421}});
-        ridge("#1c1c38",{{0,520},{58,537},{111,586},{197,612},{284,590},{388,544},{480,528}});
-        ridge("#101426",{{0,610},{70,622},{160,671},{310,657},{430,596},{480,580}});
-        p.setBrush(QColor("#0c0c16"));p.drawEllipse(QPoint(240,22),8,8);
-        auto font=p.font();font.setPixelSize(62);font.setWeight(QFont::Light);p.setFont(font);p.setPen(Qt::white);
-        p.drawText(QRect(0,96,480,80),Qt::AlignCenter,QTime::currentTime().toString("HH:mm"));
-        font.setPixelSize(21);font.setWeight(QFont::Medium);p.setFont(font);
-        p.drawText(QRect(0,710,480,55),Qt::AlignCenter,current.isEmpty()?"Запустить Android":"Подключение к Android…");
-        p.setBrush(Qt::white);p.setPen(Qt::NoPen);
-        if(current.isEmpty())p.drawPolygon(QPolygonF{{226,648},{226,691},{263,670}});
-        p.drawRoundedRect(QRectF(173,831,134,6),3,3);
+        QConicalGradient ring(240,409,125);
+        ring.setColorAt(0,Qt::white);ring.setColorAt(.28,QColor("#909090"));
+        ring.setColorAt(.56,QColor("#252525"));ring.setColorAt(.80,QColor("#929292"));ring.setColorAt(1,Qt::white);
+        p.setBrush(Qt::black);p.setPen(QPen(QBrush(ring),2.6));p.drawEllipse(QPointF(240,409),134,134);
+        QRadialGradient light(163,299,98);
+        light.setColorAt(0,Qt::white);light.setColorAt(.07,QColor(255,255,255,190));
+        light.setColorAt(.25,QColor(255,255,255,50));light.setColorAt(1,QColor(255,255,255,0));
+        p.setPen(Qt::NoPen);p.setBrush(light);p.drawEllipse(QPointF(163,299),98,98);
+        for(int i=0;i<43;i++){
+            QPainterPath wave;
+            wave.moveTo(-2,505+5.0*i);
+            wave.cubicTo(136,457+6.6*i,228,697-1.6*i,486,509+4.0*i);
+            p.setPen(QPen(QColor(255,255,255,qMax(8,105-i*3)),1.0));p.setBrush(Qt::NoBrush);
+            p.drawPath(wave);
+        }
+        auto font=p.font();font.setPixelSize(83);font.setWeight(QFont::Light);
+        font.setLetterSpacing(QFont::AbsoluteSpacing,-3);
+        p.setFont(font);p.setPen(Qt::white);
+        p.drawText(QRect(0,68,480,106),Qt::AlignCenter,QTime::currentTime().toString("HH:mm"));
+        font.setLetterSpacing(QFont::AbsoluteSpacing,0);
+        font.setPixelSize(20);font.setWeight(QFont::Normal);p.setFont(font);p.setPen(QColor("#bcbcbc"));
+        p.drawText(QRect(0,167,480,38),Qt::AlignCenter,QLocale(QLocale::Russian).toString(QDate::currentDate(),"dddd, d MMMM"));
+        p.setBrush(QColor("#101010"));p.setPen(QPen(QColor("#595959"),1.6));
+        p.drawEllipse(QPointF(240,701),36,36);
+        p.setPen(QPen(Qt::white,3.8,Qt::SolidLine,Qt::RoundCap));
+        p.drawArc(QRectF(225,686,30,30),125*16,290*16);
+        if(current.isEmpty())p.drawLine(240,682,240,700);
+        font.setPixelSize(19);font.setWeight(QFont::Medium);p.setFont(font);
+        p.drawText(QRect(0,745,480,42),Qt::AlignCenter,current.isEmpty()?"Запустить Android":"Подключение к Android…");
+        p.setPen(Qt::NoPen);p.setBrush(QColor("#bcbcbc"));p.drawRoundedRect(QRectF(178,830,124,5),3,3);
     }
 public:
     std::function<void()> wake;

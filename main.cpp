@@ -24,9 +24,20 @@ static QString defaultSdk() {
 
 class androliz : public QWidget {
     QLineEdit *sdk = new QLineEdit(defaultSdk());
-    QComboBox *devices = new QComboBox, *gpu = new QComboBox;
-    QSpinBox *ram = new QSpinBox;
+    QComboBox *devices = new Style::DeviceMenu, *gpu = new Style::DeviceMenu;
+    QSpinBox *ram = new Style::MemoryBox;
     QCheckBox *cold = new QCheckBox("Холодный старт");
+    QCheckBox *night = new QCheckBox("Тёмная тема Android в профилях androliz");
+    void applyTheme() {
+        const auto name=devices->currentText();
+        if(!online || serial.isEmpty() || (name!="androliz_play_35" && name!="androliz_35")) return;
+        auto job=new QProcess(this);
+        connect(job,&QProcess::finished,this,[this,job](int code,QProcess::ExitStatus exit){
+            if(code || exit!=QProcess::NormalExit) note("Не удалось переключить тему Android.");
+            job->deleteLater();
+        });
+        job->start(adb(),{"-s",serial,"shell","cmd","uimode","night",night->isChecked()?"yes":"no"});
+    }
     QPlainTextEdit *log = new QPlainTextEdit;
     QLabel *status = new QLabel;
     QPushButton *launch = new QPushButton("▶   Запустить Android");
@@ -82,7 +93,7 @@ class androliz : public QWidget {
         panel->setEnabled(!busy && !boot.isValid());
         screen->attach(active?devices->currentText():QString());
         market->setEnabled(!busy && !boot.isValid() && (!active || online));
-        launch->setIcon(Style::icon(active?"stop":"start",QColor("#162009")));
+        launch->setIcon(Style::icon(active?"stop":"start",QColor("#ffffff")));
         launch->setText(!available?"Установить Android":active?"Остановить":"Запустить Android");
         launch->setEnabled(!busy && (!active||!serial.isEmpty()));
         devices->setEnabled(!busy && !active);
@@ -90,7 +101,7 @@ class androliz : public QWidget {
         keys->setEnabled(!busy && online);
         grid->setEnabled(!busy && (!active||online));
         state->setText(installing?"Установка":online?"●  В сети":active?"Запуск…":"Не в сети");
-        state->setStyleSheet(online?"color:#62dfb9":"color:#acb7ce");
+        state->setStyleSheet(online?"color:#eeeeee":"color:#a7a7a7");
     }
     void showApps() {
         grid->clear();
@@ -173,13 +184,13 @@ class androliz : public QWidget {
     void resizeEvent(QResizeEvent *event) override {
         QWidget::resizeEvent(event);
         bool small=height()<540 || width()<710;
-        side->setFixedWidth(small?210:258);
-        int pad=small?9:16;
+        side->setFixedWidth(small?225:278);
+        int pad=small?10:19;
         side->layout()->setContentsMargins(pad,pad,pad,pad);
         side->layout()->setSpacing(small?4:10);
-        grid->setIconSize(small?QSize(25,25):QSize(32,32));
+        grid->setIconSize(small?QSize(26,26):QSize(34,34));
         search->setVisible(height()>=425);
-        state->setVisible(width()>595);
+        state->setVisible(width()>=690);
         status->setVisible(height()>410||installing);
     }
     void dragEnterEvent(QDragEnterEvent *e) override {
@@ -204,7 +215,7 @@ class androliz : public QWidget {
         read();
         auto callback = std::exchange(then, {});
         controls();
-        status->setText(ok ? "Готово" : "Ошибка · подробности в параметрах");
+        status->setText(ok ? "" : "Ошибка · подробности в параметрах");
         if (ok) callback(output);
         else note("Команда не выполнена. Проверьте журнал и путь к SDK.");
     }
@@ -308,6 +319,18 @@ public:
         resize(950,720);
         setMinimumSize(520,360);
         setAcceptDrops(true);
+        QPalette dark;
+        dark.setColor(QPalette::Window,QColor("#090909"));
+        dark.setColor(QPalette::Base,Qt::black);
+        dark.setColor(QPalette::Button,QColor("#181818"));
+        dark.setColor(QPalette::WindowText,Qt::white);
+        dark.setColor(QPalette::ButtonText,Qt::white);
+        dark.setColor(QPalette::Text,Qt::white);
+        dark.setColor(QPalette::PlaceholderText,QColor("#909090"));
+        dark.setColor(QPalette::Highlight,QColor("#454545"));
+        dark.setColor(QPalette::HighlightedText,Qt::white);
+        dark.setColor(QPalette::Link,QColor("#dddddd"));
+        qApp->setPalette(dark);
         setStyleSheet(Style::sheet());
         auto layout=new QHBoxLayout(this);
         layout->setContentsMargins(0,0,0,0);layout->setSpacing(0);
@@ -335,15 +358,24 @@ public:
         auto title=new QLabel("androliz"); title->setObjectName("brand");
         auto logo=new QLabel;logo->setPixmap(Style::icon("brand").pixmap(32,32));
         row(column,{logo,title,nullptr,tiny("settings","Параметры",[this]{options->show();options->raise();})});
-        column->addSpacing(4);
+        column->addSpacing(6);
+        auto rule=[](){
+            auto line=new QFrame;line->setFixedHeight(1);line->setObjectName("rule");return line;
+        };
         launch->setObjectName("go");launch->setCursor(Qt::PointingHandCursor);
         column->addWidget(launch);
+        auto shortcuts=new QHBoxLayout;
+        shortcuts->setSpacing(7);
         for(auto b:{market,install}){
-            b->setObjectName("sub");b->setIconSize(QSize(20,20));b->setCursor(Qt::PointingHandCursor);
-            column->addWidget(b);
+            b->setObjectName("sub");b->setIconSize(QSize(16,16));b->setCursor(Qt::PointingHandCursor);
+            shortcuts->addWidget(b,1);
         }
+        column->addLayout(shortcuts);
+        column->addSpacing(3);
+        column->addWidget(rule());
         market->setIcon(Style::icon("market"));
-        install->setIcon(Style::icon("apk"));install->setText("  Установить APK");
+        market->setText(" Google Play");
+        install->setIcon(Style::icon("apk"));install->setText(" APK");install->setToolTip("Установить APK");
         connect(market,&QPushButton::clicked,this,[this]{
             if(!apps.contains("com.android.vending") && devices->currentText()!="androliz_play_35"){
                 int index=devices->findText("androliz_play_35");
@@ -360,7 +392,7 @@ public:
             if(online)deliver();else start();
             screen->setFocus();
         });
-        auto heading=new QLabel("Приложения");heading->setObjectName("heading");
+        auto heading=new QLabel("ПРИЛОЖЕНИЯ");heading->setObjectName("heading");
         row(column,{heading,nullptr,tiny("refresh","Обновить список",[this]{if(online)readApps();else scanDevice();})});
         search->setPlaceholderText("Поиск приложений");search->setClearButtonEnabled(true);
         search->addAction(Style::icon("search"),QLineEdit::LeadingPosition);
@@ -372,13 +404,14 @@ public:
         grid->setAcceptDrops(false);grid->viewport()->setAcceptDrops(false);
         grid->setContextMenuPolicy(Qt::CustomContextMenu);
         empty->setAlignment(Qt::AlignCenter);empty->setWordWrap(true);empty->setObjectName("hint");
-        column->addWidget(empty,1);column->addWidget(grid,1);column->addWidget(all);
+        column->addWidget(empty,1);column->addWidget(grid,1);column->addWidget(rule());column->addWidget(all);
         auto right=new QVBoxLayout;right->setSpacing(0);layout->addLayout(right,1);
         auto bar=new QWidget;bar->setObjectName("toolbar");
         auto top=new QHBoxLayout(bar);top->setContentsMargins(14,8,14,8);
+        devices->setObjectName("device");
         devices->setPlaceholderText("Android");devices->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        devices->setMinimumContentsLength(8);devices->setMinimumWidth(128);devices->setMaximumWidth(195);
-        top->addWidget(devices,1);top->addWidget(state);top->addStretch(1);
+        devices->setMinimumContentsLength(8);devices->setMinimumWidth(174);devices->setMaximumWidth(190);
+        top->setSpacing(8);top->addWidget(devices,1);top->addWidget(state);top->addStretch(1);
         top->addWidget(tiny("shot","Сохранить экран Android",[this]{
             if(!screen->live()){status->setText("Сначала запустите Android");return;}
             auto path=QFileDialog::getSaveFileName(this,"Снимок экрана",QDir::homePath()+"/androliz.png","PNG (*.png)");
@@ -411,8 +444,11 @@ public:
         right->addWidget(status);
         options->setWindowTitle("Параметры · androliz"); options->resize(710,490);
         auto settings=new QVBoxLayout(options);
+        settings->setContentsMargins(18,18,18,18);
+        settings->setSpacing(12);
+        auto label=new QLabel("Параметры");label->setObjectName("brand");settings->addWidget(label);
         settings->addWidget(panel);
-        auto form=new QVBoxLayout(panel);
+        auto form=new QVBoxLayout(panel);form->setContentsMargins(0,0,0,0);form->setSpacing(12);
         sdk->setReadOnly(true);
         row(form,{new QLabel("Android SDK"),sdk,button("Выбрать…",[this]{
             auto dir=QFileDialog::getExistingDirectory(this,"Android SDK",root());
@@ -423,10 +459,18 @@ public:
             button("Обновить устройства",[this]{refresh();})});
         ram->setRange(1280,8192); ram->setSingleStep(256);
         ram->setValue(QSettings().value("ram",1280).toInt()); ram->setSuffix(" МБ");
+        gpu->setObjectName("device");
         gpu->addItems({"auto","host","software"});
         gpu->setCurrentText(QSettings().value("gpu","auto").toString());
         row(form,{new QLabel("Память"),ram,new QLabel("Графика"),gpu,cold});
-        form->addWidget(new QLabel("Ниже 2560 МБ отключены Vulkan и снимки состояния. Изменения применятся при запуске."));
+        night->setChecked(QSettings().value("darkAndroid",true).toBool());
+        form->addWidget(night);
+        connect(night,&QCheckBox::toggled,this,[this](bool on){
+            QSettings().setValue("darkAndroid",on);
+            applyTheme();
+        });
+        form->addWidget(new QLabel("При памяти ниже 2560 МБ Vulkan и снимки состояния отключены."));
+        auto journal=new QLabel("ЖУРНАЛ"); journal->setObjectName("heading");settings->addWidget(journal);
         log->setReadOnly(true); log->setMaximumBlockCount(2000); settings->addWidget(log,1);
         row(settings,{button("Прервать команду",[this]{cancelled=true;if(then)proc.kill();}),
             button("Очистить журнал",[this]{log->clear();}),nullptr,button("Готово",[this]{options->close();})});
@@ -462,6 +506,7 @@ public:
             bool changed=serial!=r.serial || online!=r.ready;
             serial=r.serial; online=r.ready;
             if(online) boot.invalidate();
+            if(online && changed) applyTheme();
             if(boot.isValid() && boot.elapsed()>240000) {
                 boot.invalidate(); apk.clear();pending.clear();
                 status->setText("Проверьте журнал запуска в параметрах");
@@ -521,6 +566,7 @@ public:
 };
 int main(int argc,char **argv) {
     QApplication app(argc,argv);
+    app.setStyle("Fusion");
     app.setOrganizationName("androliz");
     app.setApplicationName("androliz");
     if (app.arguments().contains("--install-sdk") && app.arguments().contains("--accept-android-sdk-license")) {

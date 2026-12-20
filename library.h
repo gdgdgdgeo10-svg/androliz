@@ -38,7 +38,7 @@ inline QString label(QString package) {
         {"camera2","Камера"},{"photos","Фото"},{"deskclock","Часы"},{"gm","Gmail"},
         {"youtube","YouTube"},{"music","YouTube Music"},{"dialer","Телефон"},
         {"contacts","Контакты"},{"safetyhub","Безопасность"},{"googlequicksearchbox","Поиск"},
-        {"stk","SIM-меню"}
+        {"vending","Google Play"},{"stk","SIM-меню"}
     };
     QString key=package.section('.',-1);
     QString custom=QSettings().value("alias/"+package).toString();
@@ -53,15 +53,10 @@ inline QPixmap icon(QString key,QString title) {
     QPainter p(&img);
     p.setRenderHint(QPainter::Antialiasing);
     p.scale(2,2);
-    auto tone=QColor::fromHsv((int(qChecksum(key.toUtf8()))*37)%360,160,197);
-    if(key=="settings") tone=QColor("#596a89");
-    if(key=="camera2") tone=QColor("#935ddd");
-    if(key=="chrome") tone=QColor("#2078de");
-    if(key=="documentsui") tone=QColor("#de862c");
-    if(key=="deskclock") tone=QColor("#108d77");
     QLinearGradient bg(0,0,66,72);
-    bg.setColorAt(0,tone.lighter(124)); bg.setColorAt(1,tone.darker(110));
-    p.setPen(Qt::NoPen); p.setBrush(bg); p.drawRoundedRect(QRectF(2,2,68,68),19,19);
+    bg.setColorAt(0,QColor("#292929"));bg.setColorAt(1,QColor("#101010"));
+    p.setPen(QPen(QColor("#373737"),1.5));p.setBrush(bg);
+    p.drawRoundedRect(QRectF(2,2,68,68),20,20);
     p.translate(36,36);
     p.setPen(QPen(Qt::white,3,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
     p.setBrush(Qt::NoBrush);
