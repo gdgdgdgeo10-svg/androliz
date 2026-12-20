@@ -11,12 +11,14 @@ jobs:
       - name: Check out SHA-256 repository
         shell: bash
         run: |
-          git clone --no-checkout "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" .
+          git clone --no-checkout "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" source
+          cd source
           git fetch origin "$GITHUB_REF"
           git checkout --detach "$GITHUB_SHA"
       - name: Build Arch package and test
         run: |
           useradd -m builder
+          cd source
           cp Orbit.pro main.cpp PKGBUILD LICENSE orbit.desktop /home/builder/
           cd /home/builder
           runuser -u builder -- makepkg --noconfirm
