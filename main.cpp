@@ -154,7 +154,10 @@ class androliz : public QWidget {
     void start() {
         QStringList args{"-avd",devices->currentText(),"-memory",QString::number(ram->value()),
                          "-gpu",gpu->currentText()};
-        if (cold->isChecked()) args << "-no-snapshot-load";
+        if (ram->value()<2560) {
+            args << "-lowram" << "-no-snapshot" << "-no-boot-anim" << "-feature" << "-Vulkan";
+            note("Экономия памяти · снимки состояния и Vulkan отключены.");
+        } else if (cold->isChecked()) args << "-no-snapshot-load";
         QProcess vm;
         vm.setProgram(emulator());
         vm.setArguments(args);
@@ -214,9 +217,9 @@ public:
         devices->setPlaceholderText("Выберите устройство");
         devices->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
         row(form,{new QLabel("Устройство"),devices,button("Обновить",[this]{refresh();})});
-        ram->setRange(1536,8192);
-        ram->setSingleStep(512);
-        ram->setValue(1536);
+        ram->setRange(1280,8192);
+        ram->setSingleStep(256);
+        ram->setValue(1280);
         ram->setSuffix(" МБ");
         gpu->addItems({"auto","host","software"});
         row(form,{new QLabel("Память"),ram,new QLabel("Графика"),gpu,cold});

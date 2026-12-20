@@ -21,7 +21,7 @@ curl -fsSL https://raw.githubusercontent.com/gdgdgdgeo10-svg/androliz/main/insta
 1. Убедитесь, что в UEFI включена виртуализация и на диске есть 12 ГБ свободного места. Кнопка «Ускорение CPU» проверяет [аппаратное ускорение](https://developer.android.com/studio/run/emulator-acceleration) после установки.
 2. Прочитайте [условия Android SDK](https://developer.android.com/studio/terms). После подтверждения androliz скачает ADB, Android Emulator и образ Android 15 Google APIs x86_64 с серверов Google (до 2,3 ГБ), проверит архивы и создаст androliz_35. Android Studio и Java не нужны. Пакеты Google в релиз не входят.
 3. По умолчанию SDK находится в `~/Android/Sdk` на Arch или `%LOCALAPPDATA%\\Android\\Sdk` на Windows. Для выбора уже установленного SDK нажмите «Позже», затем «Выбрать». Если скачивание прервалось, нажмите «Установить Android 15» для продолжения.
-4. Выберите androliz_35 и нажмите «Запустить Android». При проблемах с графикой попробуйте software и холодный старт. Первый запуск занимает больше времени.
+4. Выберите androliz_35 и нажмите «Запустить Android». При проблемах с графикой попробуйте software и холодный старт. Первый запуск занимает больше времени. При выборе менее 2560 МБ включается режим экономии памяти без Vulkan и снимков состояния. На компьютере с 4 ГБ ОЗУ начните с 1280 МБ.
 5. После загрузки нажмите «Обновить», выберите emulator-… в списке ADB для установки APK или остановки. Закрытие androliz оставляет Android запущенным.
 
 Версии для обеих ОС проверяются в [GitHub Actions](https://github.com/gdgdgdgeo10-svg/androliz/actions). Готовые пакеты находятся в [Releases](https://github.com/gdgdgdgeo10-svg/androliz/releases). MIT распространяется на код androliz. Qt и Android SDK имеют собственные условия использования.

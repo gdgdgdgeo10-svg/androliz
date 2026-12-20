@@ -39,7 +39,7 @@ inline QString createDevice() {
         return "Не удалось создать папку устройства. Проверьте " + path;
     QByteArray config =
         "AvdId=androliz_35\navd.ini.displayname=androliz_35\nabi.type=x86_64\nhw.cpu.arch=x86_64\n"
-        "hw.cpu.ncore=2\nhw.ramSize=1536\nvm.heapSize=192\nhw.lcd.width=720\nhw.lcd.height=1280\n"
+        "hw.cpu.ncore=2\nhw.ramSize=1280\nvm.heapSize=192\nhw.lcd.width=720\nhw.lcd.height=1280\n"
         "hw.lcd.density=320\nhw.keyboard=yes\nhw.mainKeys=no\nhw.gpu.enabled=yes\nhw.gpu.mode=auto\n"
         "hw.camera.back=none\nhw.camera.front=none\nshowDeviceFrame=no\ndisk.dataPartition.size=4G\n"
         "image.sysdir.1=system-images/android-35/google_apis/x86_64/\n"
