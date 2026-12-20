@@ -32,13 +32,13 @@ inline bool save(const QString &path, const QByteArray &data) {
     return f.open(QIODevice::WriteOnly) && f.write(data)==data.size() && f.commit();
 }
 inline QString createDevice() {
-    const QString home=avdHome(), path=home+"/Orbit_35.avd", ini=home+"/Orbit_35.ini";
+    const QString home=avdHome(), path=home+"/androliz_35.avd", ini=home+"/androliz_35.ini";
     if (QFileInfo::exists(ini))
         return {}; // Never overwrite an existing AVD.
     if (!QDir().mkpath(home) || !QDir().mkdir(path))
         return "Не удалось создать папку устройства. Проверьте " + path;
     QByteArray config =
-        "AvdId=Orbit_35\navd.ini.displayname=Orbit_35\nabi.type=x86_64\nhw.cpu.arch=x86_64\n"
+        "AvdId=androliz_35\navd.ini.displayname=androliz_35\nabi.type=x86_64\nhw.cpu.arch=x86_64\n"
         "hw.cpu.ncore=2\nhw.ramSize=1536\nvm.heapSize=192\nhw.lcd.width=720\nhw.lcd.height=1280\n"
         "hw.lcd.density=320\nhw.keyboard=yes\nhw.mainKeys=no\nhw.gpu.enabled=yes\nhw.gpu.mode=auto\n"
         "hw.camera.back=none\nhw.camera.front=none\nshowDeviceFrame=no\ndisk.dataPartition.size=4G\n"
@@ -55,7 +55,7 @@ inline QString createDevice() {
 
 using Report=std::function<void(QString)>;
 inline QString install(QString root,std::atomic_bool &cancel,Report report) {
-    const QString cache=root+"/.orbit-cache";
+    const QString cache=root+"/.androliz-cache";
     if (!QDir().mkpath(cache)) return "Нет доступа для записи в "+root;
     QLockFile lock(cache+"/install.lock");
     if (!lock.tryLock()) return "Установка уже запущена в другом окне.";

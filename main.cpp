@@ -19,7 +19,7 @@ static QString defaultSdk() {
     return QSettings().value("sdk", root).toString();
 }
 
-class Orbit : public QWidget {
+class androliz : public QWidget {
     QLineEdit *sdk = new QLineEdit(defaultSdk());
     QComboBox *devices = new QComboBox, *gpu = new QComboBox, *targets = new QComboBox;
     QSpinBox *ram = new QSpinBox;
@@ -127,8 +127,8 @@ class Orbit : public QWidget {
     void setup() {
         if (then || installing) return;
         QMessageBox box(QMessageBox::Question, "Установка Android 15",
-            "Orbit скачает с серверов Google недостающие компоненты Android Emulator, "
-            "ADB и образ Android 15 (до 2,3 ГБ) и создаст устройство Orbit_35.<br><br>"
+            "androliz скачает с серверов Google недостающие компоненты Android Emulator, "
+            "ADB и образ Android 15 (до 2,3 ГБ) и создаст устройство androliz_35.<br><br>"
             "Папка SDK — "+root().toHtmlEscaped()+
             "<br>Рекомендуется 12 ГБ свободного места.<br><br>"
             "Принимаете <a href='https://developer.android.com/studio/terms'>условия Android SDK</a> "
@@ -169,8 +169,8 @@ class Orbit : public QWidget {
         } else note(vm.errorString());
     }
 public:
-    Orbit() {
-        setWindowTitle("Orbit • Android");
+    androliz() {
+        setWindowTitle("androliz • Android");
         resize(780,620);
         setStyleSheet(R"(
             QWidget {background:#121721;color:#edf2fc;font-size:14px}
@@ -195,7 +195,7 @@ public:
             connect(b,&QPushButton::clicked,this,action);
             return b;
         };
-        auto title = new QLabel("Orbit");
+        auto title = new QLabel("androliz");
         title->setObjectName("brand");
         status->setObjectName("status");
         status->setAlignment(Qt::AlignRight|Qt::AlignVCenter);
@@ -236,7 +236,7 @@ public:
             controls();
             const auto error=installer.result();
             if(!error.isEmpty()) { status->setText("Установка прервана"); note(error); return; }
-            note("Android установлен. Выберите Orbit_35 и нажмите «Запустить Android».");
+            note("Android установлен. Выберите androliz_35 и нажмите «Запустить Android».");
             refresh();
         });
         connect(install,&QPushButton::clicked,this,[this]{
@@ -245,7 +245,7 @@ public:
         });
         connect(stop,&QPushButton::clicked,this,[this]{
             auto id = targets->currentText();
-            if (QMessageBox::question(this,"Orbit","Остановить "+id+"?") == QMessageBox::Yes)
+            if (QMessageBox::question(this,"androliz","Остановить "+id+"?") == QMessageBox::Yes)
                 run(adb(),{"-s",id,"emu","kill"},[this](QString){targets->removeItem(targets->currentIndex());if(targets->count()) targets->setCurrentIndex(0);controls();});
         });
         connect(&proc,&QProcess::readyReadStandardOutput,this,[this]{read();});
@@ -259,7 +259,7 @@ public:
         });
         refresh();
     }
-    ~Orbit() override {
+    ~androliz() override {
         cancelled=true;
         installer.waitForFinished();
         proc.disconnect(this);
@@ -268,15 +268,15 @@ public:
 };
 int main(int argc,char **argv) {
     QApplication app(argc,argv);
-    app.setOrganizationName("Orbit");
-    app.setApplicationName("Orbit");
+    app.setOrganizationName("androliz");
+    app.setApplicationName("androliz");
     if (app.arguments().contains("--install-sdk") && app.arguments().contains("--accept-android-sdk-license")) {
         std::atomic_bool stop{false};
         auto error=Setup::install(defaultSdk(),stop,[](QString text){ QTextStream(stdout)<<text<<Qt::endl; });
         if(!error.isEmpty()) QTextStream(stderr)<<error<<Qt::endl;
         return error.isEmpty()?0:1;
     }
-    Orbit window;
+    androliz window;
     window.show();
     if (app.arguments().contains("--smoke-test")) QTimer::singleShot(500,&app,&QCoreApplication::quit);
     return app.exec();

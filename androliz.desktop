@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Orbit
+Name=androliz
 Comment=Android Emulator manager
-Exec=orbit
+Exec=androliz
 Icon=phone
 Categories=Development;Emulator;
 Terminal=false

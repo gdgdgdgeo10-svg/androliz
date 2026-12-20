@@ -1,4 +1,4 @@
-name: Orbit
+name: androliz
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
@@ -7,7 +7,7 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     steps:
-      - run: pacman -Syu --noconfirm --needed git qt6-base
+      - run: pacman -Syu --noconfirm --needed git qt6-base libpulse alsa-lib nss libx11 libxcomposite libxcursor libxrandr vulkan-icd-loader
       - name: Check out SHA-256 repository
         shell: bash
         run: |
@@ -19,14 +19,14 @@ jobs:
         run: |
           useradd -m builder
           cd source
-          cp Orbit.pro main.cpp setup.h PKGBUILD LICENSE orbit.desktop /home/builder/
+          cp androliz.pro main.cpp setup.h PKGBUILD LICENSE androliz.desktop /home/builder/
           cd /home/builder
           runuser -u builder -- makepkg --noconfirm
-          runuser -u builder -- env QT_QPA_PLATFORM=offscreen ./src/orbit --smoke-test
+          runuser -u builder -- env QT_QPA_PLATFORM=offscreen ./src/androliz --smoke-test
       - uses: actions/upload-artifact@v4
         with:
-          name: Orbit-Arch-x64
-          path: /home/builder/orbit-android-[0-9]*.pkg.tar.zst
+          name: androliz-Arch-x64
+          path: /home/builder/androliz-[0-9]*.pkg.tar.zst
           if-no-files-found: error
   windows:
     runs-on: windows-2022
@@ -49,22 +49,22 @@ jobs:
         run: |
           mkdir build
           cd build
-          qmake ..\Orbit.pro "CONFIG+=release" || exit /b 1
+          qmake ..\androliz.pro "CONFIG+=release" || exit /b 1
           nmake release || exit /b 1
           mkdir ..\dist
-          copy release\orbit.exe ..\dist\ || exit /b 1
+          copy release\androliz.exe ..\dist\ || exit /b 1
           cd ..\dist
-          windeployqt --release --no-translations --compiler-runtime orbit.exe || exit /b 1
+          windeployqt --release --no-translations --compiler-runtime androliz.exe || exit /b 1
           copy ..\README.md .
           copy ..\LICENSE .
       - name: Test Windows GUI
         shell: pwsh
         run: |
-          $p = Start-Process .\dist\orbit.exe -ArgumentList '--smoke-test' -PassThru
+          $p = Start-Process .\dist\androliz.exe -ArgumentList '--smoke-test' -PassThru
           if (!$p.WaitForExit(30000) -or $p.ExitCode -ne 0) { throw 'GUI test failed' }
       - uses: actions/upload-artifact@v4
         with:
-          name: Orbit-Windows-x64
+          name: androliz-Windows-x64
           path: dist/
           if-no-files-found: error
   publish:
@@ -77,11 +77,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Orbit-Arch-x64
+          name: androliz-Arch-x64
           path: arch
       - uses: actions/download-artifact@v4
         with:
-          name: Orbit-Windows-x64
+          name: androliz-Windows-x64
           path: windows
       - name: Publish new package versions
         env:
@@ -90,16 +90,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          files=(arch/orbit-android-*.pkg.tar.zst)
-          [[ ${#files[@]} == 1 && ${files[0]} =~ orbit-android-([0-9]+\.[0-9]+\.[0-9]+)-[0-9]+-x86_64.pkg.tar.zst$ ]]
+          files=(arch/androliz-*.pkg.tar.zst)
+          [[ ${#files[@]} == 1 && ${files[0]} =~ androliz-([0-9]+\.[0-9]+\.[0-9]+)-[0-9]+-x86_64.pkg.tar.zst$ ]]
           tag="v${BASH_REMATCH[1]}"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release $tag already exists"
             exit 0
           fi
-          cp "${files[0]}" orbit-android-x86_64.pkg.tar.zst
-          (cd windows && zip -qr ../Orbit-Windows-x64.zip .)
-          sha256sum orbit-android-x86_64.pkg.tar.zst Orbit-Windows-x64.zip > SHA256SUMS
-          gh release create "$tag" --target "$GITHUB_SHA" --title "Orbit $tag" \
+          cp "${files[0]}" androliz-x86_64.pkg.tar.zst
+          (cd windows && zip -qr ../androliz-Windows-x64.zip .)
+          sha256sum androliz-x86_64.pkg.tar.zst androliz-Windows-x64.zip > SHA256SUMS
+          gh release create "$tag" --target "$GITHUB_SHA" --title "androliz $tag" \
             --notes 'Arch Linux x86_64 и Windows x64. При первом запуске подтвердите условия Android SDK для загрузки Android 15. Инструкция по установке в README.' \
-            orbit-android-x86_64.pkg.tar.zst Orbit-Windows-x64.zip SHA256SUMS
+            androliz-x86_64.pkg.tar.zst androliz-Windows-x64.zip SHA256SUMS
