@@ -48,9 +48,9 @@ class Orbit : public QWidget {
         log->verticalScrollBar()->setValue(log->verticalScrollBar()->maximum());
     }
     void controls() {
-        launch->setEnabled(devices->count() > 0);
-        install->setEnabled(targets->count() > 0);
-        stop->setEnabled(targets->count() > 0);
+        launch->setEnabled(devices->currentIndex() >= 0);
+        install->setEnabled(targets->currentIndex() >= 0);
+        stop->setEnabled(targets->currentIndex() >= 0);
         panel->setEnabled(!then);
         yes->setVisible(interactive);
         no->setVisible(interactive);
@@ -111,6 +111,7 @@ class Orbit : public QWidget {
                 line = line.trimmed();
                 if (line.contains(QRegularExpression("^[A-Za-z0-9._-]+$"))) devices->addItem(line);
             }
+            if (devices->count()) devices->setCurrentIndex(0);
             if (!devices->count()) note("Нет виртуальных устройств. Нажмите «Создать Android 15».");
             controls();
             run(adb(), {"devices"}, [this](QString data){
@@ -118,6 +119,7 @@ class Orbit : public QWidget {
                     auto fields = line.simplified().split(' ');
                     if (fields.size() >= 2 && fields[0].contains(QRegularExpression("^emulator-[0-9]+$"))
                         && fields[1]=="device") targets->addItem(fields[0]);
+                if (targets->count()) targets->setCurrentIndex(0);
                 }
                 controls();
             });
@@ -235,7 +237,7 @@ public:
         connect(stop,&QPushButton::clicked,this,[this]{
             auto id = targets->currentText();
             if (QMessageBox::question(this,"Orbit","Остановить "+id+"?") == QMessageBox::Yes)
-                run(adb(),{"-s",id,"emu","kill"},[this](QString){targets->removeItem(targets->currentIndex());controls();});
+                run(adb(),{"-s",id,"emu","kill"},[this](QString){targets->removeItem(targets->currentIndex());if(targets->count()) targets->setCurrentIndex(0);controls();});
         });
         connect(&proc,&QProcess::readyReadStandardOutput,this,[this]{read();});
         connect(&proc,&QProcess::readyReadStandardError,this,[this]{read();});
