@@ -1,12 +1,12 @@
 pkgname=androliz
-pkgver=0.3.0
+pkgver=0.4.0
 pkgrel=1
 pkgdesc="Native Qt manager for Android Emulator"
 arch=(x86_64)
 license=('MIT')
 depends=(qt6-base gcc-libs glibc curl libarchive libpulse alsa-lib nss libx11 libxcomposite libxcursor libxrandr vulkan-icd-loader)
-source=(androliz.pro main.cpp setup.h library.h androliz.desktop LICENSE)
-sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP)
+source=(androliz.pro main.cpp setup.h library.h display.h style.h androliz.desktop LICENSE)
+sha256sums=(SKIP SKIP SKIP SKIP SKIP SKIP SKIP SKIP)
 build() {
   qmake6 androliz.pro
   make

@@ -1,6 +1,8 @@
 #include <QtWidgets>
 #include "setup.h"
 #include "library.h"
+#include "display.h"
+#include "style.h"
 #include <QtConcurrent/QtConcurrentRun>
 
 static QString binary(QString path) {
@@ -56,6 +58,9 @@ class androliz : public QWidget {
         log->appendPlainText(text);
         log->verticalScrollBar()->setValue(log->verticalScrollBar()->maximum());
     }
+    AndroidScreen *screen=new AndroidScreen;
+    QWidget *side=new QWidget;
+    QPushButton *market=new QPushButton("  Google Play");
     QDialog *options = new QDialog(this);
     QListWidget *grid = new QListWidget;
     QLineEdit *search = new QLineEdit;
@@ -68,19 +73,23 @@ class androliz : public QWidget {
     QTimer clock;
     QElapsedTimer boot;
     bool online=false;
+    bool launchPlay=false;
     QString cacheKey() const { return "apps/"+devices->currentText(); }
     void controls() {
         bool busy=bool(then)||installing;
         bool active=!serial.isEmpty()||boot.isValid();
         bool available=devices->currentIndex()>=0 && QFileInfo::exists(adb());
         panel->setEnabled(!busy && !boot.isValid());
+        screen->attach(active?devices->currentText():QString());
+        market->setEnabled(!busy && !boot.isValid() && (!active || online));
+        launch->setIcon(Style::icon(active?"stop":"start",QColor("#162009")));
         launch->setText(!available?"Установить Android":active?"Остановить":"Запустить Android");
         launch->setEnabled(!busy && (!active||!serial.isEmpty()));
-        devices->setEnabled(!busy && !boot.isValid());
+        devices->setEnabled(!busy && !active);
         install->setEnabled(!busy && available && !boot.isValid() && (!active||online));
         keys->setEnabled(!busy && online);
         grid->setEnabled(!busy && (!active||online));
-        state->setText(installing?"Установка":online?"●  В сети":active?"Загрузка Android…":"Выключен");
+        state->setText(installing?"Установка":online?"●  В сети":active?"Запуск…":"Не в сети");
         state->setStyleSheet(online?"color:#62dfb9":"color:#acb7ce");
     }
     void showApps() {
@@ -90,6 +99,7 @@ class androliz : public QWidget {
         auto custom=QSettings().value(cacheKey()+"/installed").toStringList();
         QStringList shown;
         for(auto package:apps) {
+            if(package=="com.android.vending")continue;
             QString title=Library::label(package);
             if(!all->isChecked() && search->text().isEmpty() && !custom.contains(package)
                && !main.contains(package) && apps.size()>5) continue;
@@ -106,7 +116,7 @@ class androliz : public QWidget {
             auto item=new QListWidgetItem(QIcon(Library::icon(package.section('.',-1),title)),title,grid);
             item->setData(Qt::UserRole,package);
             item->setToolTip(title+" · "+package);
-            item->setTextAlignment(Qt::AlignHCenter);
+            item->setTextAlignment(Qt::AlignLeft|Qt::AlignVCenter);
         }
         empty->setText(!apps.isEmpty()?"По вашему запросу ничего не найдено":
             online?"Читаем список приложений…":"Запустите Android или перетащите сюда APK");
@@ -162,13 +172,15 @@ class androliz : public QWidget {
     }
     void resizeEvent(QResizeEvent *event) override {
         QWidget::resizeEvent(event);
-        bool compact=height()<480 || width()<720;
-        int pad=compact?10:22;
-        layout()->setContentsMargins(pad,pad,pad,pad);
-        layout()->setSpacing(compact?6:16);
-        grid->setGridSize(compact?QSize(108,96):QSize(124,118));
-        grid->setIconSize(compact?QSize(46,46):QSize(64,64));
-        search->setPlaceholderText(compact?"Поиск":"Найти приложение");
+        bool small=height()<540 || width()<710;
+        side->setFixedWidth(small?210:258);
+        int pad=small?9:16;
+        side->layout()->setContentsMargins(pad,pad,pad,pad);
+        side->layout()->setSpacing(small?4:10);
+        grid->setIconSize(small?QSize(25,25):QSize(32,32));
+        search->setVisible(height()>=425);
+        state->setVisible(width()>595);
+        status->setVisible(height()>410||installing);
     }
     void dragEnterEvent(QDragEnterEvent *e) override {
         auto urls=e->mimeData()->urls();
@@ -192,7 +204,7 @@ class androliz : public QWidget {
         read();
         auto callback = std::exchange(then, {});
         controls();
-        status->setText(ok ? "Готово" : "Ошибка");
+        status->setText(ok ? "Готово" : "Ошибка · подробности в параметрах");
         if (ok) callback(output);
         else note("Команда не выполнена. Проверьте журнал и путь к SDK.");
     }
@@ -218,7 +230,7 @@ class androliz : public QWidget {
         controls();
         if (!QFileInfo::exists(emulator())) {
             status->setText("Нужен Android SDK");
-            note("Установите Android или выберите существующий SDK.");
+            note("Установите Android с Google Play или выберите существующий SDK.");
             firstLaunch();
             return;
         }
@@ -228,7 +240,7 @@ class androliz : public QWidget {
                 if (line.contains(QRegularExpression("^[A-Za-z0-9._-]+$"))) devices->addItem(line);
             }
             if (devices->count()) {
-                int index=devices->findText("androliz_35");
+                int index=devices->findText("androliz_play_35");
                 devices->setCurrentIndex(qMax(0,index));
             }
             controls();
@@ -238,9 +250,10 @@ class androliz : public QWidget {
     }
     void setup() {
         if (then || installing) return;
+        if(!serial.isEmpty()){QMessageBox::information(this,"Google Play","Перед установкой остановите Android.");return;}
         QMessageBox box(QMessageBox::Question, "Установка Android 15",
             "androliz скачает с серверов Google недостающие компоненты Android Emulator, "
-            "ADB и образ Android 15 (до 2,3 ГБ) и создаст устройство androliz_35.<br><br>"
+            "ADB и официальный образ Android 15 с Google Play (до 2,3 ГБ) и создаст устройство androliz_play_35.<br><br>"
             "Папка SDK — "+root().toHtmlEscaped()+
             "<br>Рекомендуется 12 ГБ свободного места.<br><br>"
             "Принимаете <a href='https://developer.android.com/studio/terms'>условия Android SDK</a> "
@@ -252,6 +265,7 @@ class androliz : public QWidget {
         box.setDefaultButton(QMessageBox::No);
         if (box.exec()!=QMessageBox::Yes) return;
         installing=true;
+        status->show();
         cancelled=false;
         controls();
         note("Подготовка Android 15 · "+root());
@@ -264,8 +278,8 @@ class androliz : public QWidget {
         }));
     }
     void start() {
-        if (boot.isValid() || devices->currentIndex()<0 || installing || then) return;
-        QStringList args{"-avd",devices->currentText(),"-memory",QString::number(ram->value()),
+        if (boot.isValid() || devices->currentIndex()<0 || installing || then || !serial.isEmpty()) return;
+        QStringList args{"-no-window","-grpc-use-token","-avd",devices->currentText(),"-memory",QString::number(ram->value()),
                          "-gpu",gpu->currentText()};
         if (ram->value()<2560) {
             args << "-lowram" << "-no-snapshot" << "-no-boot-anim" << "-feature" << "-Vulkan";
@@ -281,7 +295,7 @@ class androliz : public QWidget {
         vm.setStandardOutputFile(path,QIODevice::Append);
         vm.setProcessChannelMode(QProcess::MergedChannels);
         if (vm.startDetached()) {
-            boot.start(); controls();
+            boot.start(); controls(); screen->setFocus();
             note("Запуск "+devices->currentText()+" · "+path);
             status->setText("Ожидаем загрузки Android…");
         } else {pending.clear(); apk.clear(); status->setText(vm.errorString());}
@@ -289,74 +303,112 @@ class androliz : public QWidget {
 public:
     androliz() {
         setWindowTitle("androliz");
-        setWindowIcon(QIcon(Library::icon("brand","a")));
-        resize(820,570);
-        setMinimumSize(590,350);
+        setObjectName("main");
+        setWindowIcon(Style::icon("brand"));
+        resize(950,720);
+        setMinimumSize(520,360);
         setAcceptDrops(true);
-        setStyleSheet(R"(
-            QWidget {background:#10141e;color:#edf2fc;font-size:14px}
-            QLabel#brand {font-size:25px;font-weight:700;letter-spacing:1px}
-            QLabel#heading {font-size:20px;font-weight:600}
-            QLabel#hint {color:#97a6be;font-size:13px}
-            QPushButton,QLineEdit,QComboBox,QSpinBox,QPlainTextEdit {
-                background:#202939;border:1px solid #334056;border-radius:9px;padding:10px 13px}
-            QPushButton:hover {background:#2b3a53}
-            QPushButton#go {background:#72e6bb;color:#10271f;font-weight:700;padding:11px 18px}
-            QPushButton#go:hover {background:#98ffdc}
-            QPushButton:disabled,QPushButton#go:disabled {background:#191f2c;color:#78869b}
-            QListWidget {border:none;outline:none}
-            QListWidget::item {border-radius:14px;padding:4px}
-            QListWidget::item:hover,QListWidget::item:selected {background:#242e42}
-            QPlainTextEdit {background:#0b1019;color:#b6cadd;font-family:monospace;font-size:13px}
-        )");
-        auto layout = new QVBoxLayout(this);
-        layout->setContentsMargins(26,22,26,18);
-        layout->setSpacing(18);
+        setStyleSheet(Style::sheet());
+        auto layout=new QHBoxLayout(this);
+        layout->setContentsMargins(0,0,0,0);layout->setSpacing(0);
         auto button=[this](QString title, auto fn) {
             auto b=new QPushButton(title);
+            b->setCursor(Qt::PointingHandCursor);
             connect(b,&QPushButton::clicked,this,fn);
             return b;
         };
         auto row=[](QBoxLayout *v, QList<QWidget*> items){
             auto h=new QHBoxLayout;
-            h->setSpacing(10);
+            h->setSpacing(8);
             for(auto w:items) {if(w) h->addWidget(w);else h->addStretch();}
             v->addLayout(h);
         };
-        auto title=new QLabel("androliz"); title->setObjectName("brand");
-        auto logo=new QLabel; logo->setPixmap(Library::icon("brand","a").scaled(36,36,Qt::KeepAspectRatio,Qt::SmoothTransformation));
-        row(layout,{logo,title,nullptr,state,button("Параметры",[this]{ options->show(); options->raise(); })});
-        launch->setObjectName("go");
-        devices->setMinimumWidth(175);
-        devices->setPlaceholderText("Нет устройств");
-        row(layout,{devices,launch,nullptr,install});
-        auto heading=new QLabel("Приложения"); heading->setObjectName("heading");
-        search->setPlaceholderText("Найти приложение");
-        search->setClearButtonEnabled(true);
-        search->setMaximumWidth(228);
-        row(layout,{heading,nullptr,all,search,button("Обновить",[this]{if(online) readApps(); else scanDevice();})});
-        grid->setViewMode(QListView::IconMode);
-        grid->setResizeMode(QListView::Adjust);
-        grid->setMovement(QListView::Static);
-        grid->setGridSize(QSize(124,118));
-        grid->setIconSize(QSize(64,64));
-        grid->setCursor(Qt::PointingHandCursor);
-        grid->setAcceptDrops(false);
-        grid->viewport()->setAcceptDrops(false);
-        grid->setContextMenuPolicy(Qt::CustomContextMenu);
-        empty->setAlignment(Qt::AlignCenter);
-        empty->setObjectName("hint");
-        layout->addWidget(empty,1);
-        layout->addWidget(grid,1);
-        auto tools=new QHBoxLayout(keys);
-        tools->setContentsMargins(0,0,0,0);
-        auto key=[&](QString name,QString code){
-            tools->addWidget(button(name,[this,code]{run(adb(),{"-s",serial,"shell","input","keyevent",code});}));
+        auto tiny=[&](QString icon,QString tip,auto fn) {
+            auto b=button("",fn); b->setObjectName("flat");
+            b->setFixedSize(32,32); b->setIcon(Style::icon(icon));
+            b->setIconSize(QSize(20,20)); b->setToolTip(tip); b->setAccessibleName(tip);
+            return b;
         };
-        key("Назад","4"); key("Домой","3"); key("Недавние","187");
-        status->setObjectName("hint");
-        status->setWordWrap(true);
-        row(layout,{status,nullptr,keys});
+        layout->addWidget(side);
+        side->setObjectName("left");side->setFixedWidth(258);
+        auto column=new QVBoxLayout(side);column->setContentsMargins(16,16,16,14);column->setSpacing(10);
+        auto title=new QLabel("androliz"); title->setObjectName("brand");
+        auto logo=new QLabel;logo->setPixmap(Style::icon("brand").pixmap(32,32));
+        row(column,{logo,title,nullptr,tiny("settings","Параметры",[this]{options->show();options->raise();})});
+        column->addSpacing(4);
+        launch->setObjectName("go");launch->setCursor(Qt::PointingHandCursor);
+        column->addWidget(launch);
+        for(auto b:{market,install}){
+            b->setObjectName("sub");b->setIconSize(QSize(20,20));b->setCursor(Qt::PointingHandCursor);
+            column->addWidget(b);
+        }
+        market->setIcon(Style::icon("market"));
+        install->setIcon(Style::icon("apk"));install->setText("  Установить APK");
+        connect(market,&QPushButton::clicked,this,[this]{
+            if(!apps.contains("com.android.vending") && devices->currentText()!="androliz_play_35"){
+                int index=devices->findText("androliz_play_35");
+                if(!serial.isEmpty()){
+                    QMessageBox::information(this,"Google Play","Сначала остановите текущее устройство. Google Play использует отдельный профиль Android.");
+                    return;
+                }
+                if(index<0){setup();return;}
+                devices->setCurrentIndex(index);scanDevice();
+                launchPlay=true;
+                status->setText("Подключаем Google Play…");return;
+            }
+            pending="com.android.vending";
+            if(online)deliver();else start();
+            screen->setFocus();
+        });
+        auto heading=new QLabel("Приложения");heading->setObjectName("heading");
+        row(column,{heading,nullptr,tiny("refresh","Обновить список",[this]{if(online)readApps();else scanDevice();})});
+        search->setPlaceholderText("Поиск приложений");search->setClearButtonEnabled(true);
+        search->addAction(Style::icon("search"),QLineEdit::LeadingPosition);
+        column->addWidget(search);
+        grid->setViewMode(QListView::ListMode);grid->setMovement(QListView::Static);
+        grid->setIconSize(QSize(32,32));grid->setSpacing(1);
+        grid->setCursor(Qt::PointingHandCursor);grid->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        grid->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        grid->setAcceptDrops(false);grid->viewport()->setAcceptDrops(false);
+        grid->setContextMenuPolicy(Qt::CustomContextMenu);
+        empty->setAlignment(Qt::AlignCenter);empty->setWordWrap(true);empty->setObjectName("hint");
+        column->addWidget(empty,1);column->addWidget(grid,1);column->addWidget(all);
+        auto right=new QVBoxLayout;right->setSpacing(0);layout->addLayout(right,1);
+        auto bar=new QWidget;bar->setObjectName("toolbar");
+        auto top=new QHBoxLayout(bar);top->setContentsMargins(14,8,14,8);
+        devices->setPlaceholderText("Android");devices->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        devices->setMinimumContentsLength(8);devices->setMinimumWidth(128);devices->setMaximumWidth(195);
+        top->addWidget(devices,1);top->addWidget(state);top->addStretch(1);
+        top->addWidget(tiny("shot","Сохранить экран Android",[this]{
+            if(!screen->live()){status->setText("Сначала запустите Android");return;}
+            auto path=QFileDialog::getSaveFileName(this,"Снимок экрана",QDir::homePath()+"/androliz.png","PNG (*.png)");
+            if(!path.isEmpty())status->setText(screen->saveFrame(path)?"Снимок сохранён":"Ошибка сохранения");
+        }));
+        auto toggle=[this]{
+            if(isFullScreen()){side->show();showNormal();}else{side->hide();showFullScreen();}
+        };
+        top->addWidget(tiny("full","Во весь экран · F11",toggle));
+        connect(new QShortcut(QKeySequence(Qt::Key_F11),this),&QShortcut::activated,this,toggle);
+        right->addWidget(bar);
+        auto stage=new Style::Stage;
+        auto canvas=new QVBoxLayout(stage);canvas->setContentsMargins(6,5,6,9);canvas->setSpacing(2);
+        canvas->addWidget(screen,1);
+        screen->wake=[this]{if(launch->isEnabled()&&serial.isEmpty()&&!boot.isValid())launch->click();};
+        keys->setObjectName("nav");
+        auto tools=new QHBoxLayout(keys);tools->setSpacing(15);tools->setContentsMargins(14,4,14,4);
+        auto key=[&](QString icon,QString name,QByteArray code,QString fallback){
+            tools->addWidget(tiny(icon,name,[this,code,fallback]{
+                if(screen->live())screen->key(code);
+                else run(adb(),{"-s",serial,"shell","input","keyevent",fallback});
+                screen->setFocus();
+            }));
+        };
+        key("back","Назад","GoBack","4");key("home","Домой","GoHome","3");key("recent","Недавние","AppSwitch","187");
+        canvas->addWidget(keys,0,Qt::AlignHCenter);
+        right->addWidget(stage,1);
+        status->setObjectName("hint");status->setAlignment(Qt::AlignCenter);
+        status->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);status->setFixedHeight(27);
+        right->addWidget(status);
         options->setWindowTitle("Параметры · androliz"); options->resize(710,490);
         auto settings=new QVBoxLayout(options);
         settings->addWidget(panel);
@@ -366,7 +418,7 @@ public:
             auto dir=QFileDialog::getExistingDirectory(this,"Android SDK",root());
             if(!dir.isEmpty()){ sdk->setText(dir); QSettings().setValue("sdk",dir); refresh(); }
         })});
-        row(form,{button("Установить Android 15",[this]{setup();}),
+        row(form,{button("Установить Google Play",[this]{setup();}),
             button("Ускорение CPU",[this]{run(emulator(),{"-accel-check"});}),
             button("Обновить устройства",[this]{refresh();})});
         ram->setRange(1280,8192); ram->setSingleStep(256);
@@ -390,15 +442,20 @@ public:
             if(ok) { QSettings().setValue("alias/"+name,title.trimmed().left(40)); showApps(); }
         });
         connect(grid,&QListWidget::itemClicked,this,[this](QListWidgetItem *item){
+            screen->setFocus();
             pending=item->data(Qt::UserRole).toString();
             if(online) deliver(); else start();
         });
         connect(devices,&QComboBox::currentTextChanged,this,[this](QString name){
-            serial.clear(); online=false; pending.clear(); apk.clear();
+            serial.clear(); online=false; launchPlay=false; pending.clear(); apk.clear();
             apps=name.isEmpty()?QStringList():QSettings().value(cacheKey()).toStringList();
             showApps(); controls(); scanDevice();
         });
-        connect(&clock,&QTimer::timeout,this,[this]{scanDevice();});
+        connect(&clock,&QTimer::timeout,this,[this]{
+            scanDevice();
+            if(online && !screen->live() && !then)
+                status->setText("Нет изображения. Остановите устройство и запустите его через androliz.");
+        });
         connect(&scan,&QFutureWatcher<Library::Result>::finished,this,[this]{
             auto r=scan.result();
             if(r.name!=devices->currentText() || then || installing) return;
@@ -410,7 +467,14 @@ public:
                 status->setText("Проверьте журнал запуска в параметрах");
             }
             controls();
+            if(launchPlay && r.name=="androliz_play_35"){
+                launchPlay=false;
+                pending="com.android.vending";
+                if(serial.isEmpty()){start();return;}
+                if(online){deliver();return;}
+            }
             if(online && changed) {
+                screen->setFocus();
                 if(!pending.isEmpty() || !apk.isEmpty()) {
                     deliver();
                     QTimer::singleShot(5500,this,[this]{if(online&&!then)readApps();});

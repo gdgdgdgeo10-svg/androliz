@@ -19,8 +19,8 @@ inline QList<Package> packages() {
         {"ADB","platform-tools_r37.0.3-linux.zip","e1579b288a7ae4e9bc28dedec6a154d78b3c04ed","platform-tools","adb",9571024},
         {"Android Emulator","emulator-linux_x64-16970787.zip","5f7314368fc6c05c937f6991bb4106214dc389e7","emulator","emulator",350068887},
 #endif
-        {"Android 15","sys-img/google_apis/x86_64-35_r09.zip","0103e6dab21290c4b9d16550a3ce99476f884eef",
-         "system-images/android-35/google_apis/x86_64","system.img",1738815903}
+        {"Android 15","sys-img/google_apis_playstore/x86_64-35_r09.zip","2f0054868e6aab3c098acd3decba17a82aed4176",
+         "system-images/android-35/google_apis_playstore/x86_64","system.img",1762061559}
     };
 }
 inline QString avdHome() {
@@ -32,18 +32,18 @@ inline bool save(const QString &path, const QByteArray &data) {
     return f.open(QIODevice::WriteOnly) && f.write(data)==data.size() && f.commit();
 }
 inline QString createDevice() {
-    const QString home=avdHome(), path=home+"/androliz_35.avd", ini=home+"/androliz_35.ini";
+    const QString home=avdHome(), path=home+"/androliz_play_35.avd", ini=home+"/androliz_play_35.ini";
     if (QFileInfo::exists(ini))
         return {}; // Never overwrite an existing AVD.
     if (!QDir().mkpath(home) || !QDir().mkdir(path))
         return "Не удалось создать папку устройства. Проверьте " + path;
     QByteArray config =
-        "AvdId=androliz_35\navd.ini.displayname=androliz_35\nabi.type=x86_64\nhw.cpu.arch=x86_64\n"
-        "hw.cpu.ncore=2\nhw.ramSize=1280\nvm.heapSize=192\nhw.lcd.width=720\nhw.lcd.height=1280\n"
-        "hw.lcd.density=320\nhw.keyboard=yes\nhw.mainKeys=no\nhw.gpu.enabled=yes\nhw.gpu.mode=auto\n"
+        "AvdId=androliz_play_35\navd.ini.displayname=androliz_play_35\nabi.type=x86_64\nhw.cpu.arch=x86_64\n"
+        "hw.cpu.ncore=2\nhw.ramSize=1280\nvm.heapSize=192\nhw.lcd.width=480\nhw.lcd.height=854\n"
+        "hw.lcd.vsync=30\nhw.lcd.density=220\nhw.keyboard=yes\nhw.mainKeys=no\nhw.gpu.enabled=yes\nhw.gpu.mode=auto\n"
         "hw.camera.back=none\nhw.camera.front=none\nshowDeviceFrame=no\ndisk.dataPartition.size=4G\n"
-        "image.sysdir.1=system-images/android-35/google_apis/x86_64/\n"
-        "tag.id=google_apis\ntag.display=Google APIs\nPlayStore.enabled=false\n";
+        "image.sysdir.1=system-images/android-35/google_apis_playstore/x86_64/\n"
+        "tag.id=google_apis_playstore\ntag.display=Google Play\nPlayStore.enabled=true\n";
     if (!save(path+"/config.ini",config) ||
         !save(ini,"avd.ini.encoding=UTF-8\npath="+QDir::toNativeSeparators(path).toUtf8()+"\ntarget=android-35\n")) {
         QFile::remove(path+"/config.ini");
@@ -72,7 +72,7 @@ inline QString install(QString root,std::atomic_bool &cancel,Report report) {
         if (QFileInfo::exists(dest+"/"+p.marker)) continue;
         if (QFileInfo::exists(dest))
             return "Папка неполная. Чтобы сохранить ваши данные, установка остановлена. Выберите другой SDK или проверьте "+dest;
-        QString part=cache+"/"+p.url.section('/',-1)+".part";
+        QString part=cache+"/"+(p.marker=="system.img"?"play-":"")+p.url.section('/',-1)+".part";
         auto progress=[&]{
             report(p.name+" · "+QString::number(QFileInfo(part).size()/1048576)+" / "+QString::number(p.size/1048576)+" МиБ");
         };
@@ -96,7 +96,7 @@ inline QString install(QString root,std::atomic_bool &cancel,Report report) {
                 "https://dl.google.com/android/repository/"+p.url},true);
             if(cancel) return stopped;
             if(error.isEmpty()) break;
-            if(attempt>=9) return error+"\nНажмите «Установить Android 15» для докачки.";
+            if(attempt>=9) return error+"\nНажмите «Установить Google Play» для докачки.";
             report("Повтор подключения · "+p.name);
             QThread::sleep(2);
         }
