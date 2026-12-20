@@ -8,9 +8,12 @@ jobs:
     container: archlinux:base-devel
     steps:
       - run: pacman -Syu --noconfirm --needed git qt6-base
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+      - name: Check out SHA-256 repository
+        shell: bash
+        run: |
+          git clone --no-checkout "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" .
+          git fetch origin "$GITHUB_REF"
+          git checkout --detach "$GITHUB_SHA"
       - name: Build Arch package and test
         run: |
           useradd -m builder
@@ -26,9 +29,12 @@ jobs:
   windows:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
+      - name: Check out SHA-256 repository
+        shell: bash
+        run: |
+          git clone --no-checkout "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" .
+          git fetch origin "$GITHUB_REF"
+          git checkout --detach "$GITHUB_SHA"
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
