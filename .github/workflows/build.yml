@@ -19,7 +19,7 @@ jobs:
         run: |
           useradd -m builder
           cd source
-          cp androliz.pro main.cpp setup.h PKGBUILD LICENSE androliz.desktop /home/builder/
+          cp androliz.pro main.cpp setup.h library.h PKGBUILD LICENSE androliz.desktop /home/builder/
           cd /home/builder
           runuser -u builder -- makepkg --noconfirm
           runuser -u builder -- env QT_QPA_PLATFORM=offscreen ./src/androliz --smoke-test
