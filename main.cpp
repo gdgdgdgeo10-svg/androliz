@@ -1,5 +1,6 @@
 #include <QtWidgets>
-#include <functional>
+#include "setup.h"
+#include <QtConcurrent/QtConcurrentRun>
 
 static QString binary(QString path) {
 #ifdef Q_OS_WIN
@@ -28,12 +29,20 @@ class Orbit : public QWidget {
     QPushButton *launch = new QPushButton("▶   Запустить Android");
     QPushButton *install = new QPushButton("Установить APK");
     QPushButton *stop = new QPushButton("Остановить");
-    QPushButton *yes = new QPushButton("Принимаю (y)"), *no = new QPushButton("Отказаться (n)");
+    QFutureWatcher<QString> installer;
+    std::atomic_bool cancelled{false};
+    bool installing = false;
+    bool first = !QCoreApplication::arguments().contains("--smoke-test");
+    void firstLaunch() {
+        if (!first) return;
+        first=false;
+        if (!devices->count() || !QFileInfo::exists(adb()))
+            QTimer::singleShot(0,this,[this]{ setup(); });
+    }
     QWidget *panel = new QWidget;
     QProcess proc;
     std::function<void(QString)> then;
     QString output;
-    bool interactive = false;
     QString root() const { return QDir::fromNativeSeparators(sdk->text().trimmed()); }
     QString emulator() const { return binary(root()+"/emulator/emulator"); }
     QString adb() const { return binary(root()+"/platform-tools/adb"); }
@@ -51,9 +60,7 @@ class Orbit : public QWidget {
         launch->setEnabled(devices->currentIndex() >= 0);
         install->setEnabled(targets->currentIndex() >= 0);
         stop->setEnabled(targets->currentIndex() >= 0);
-        panel->setEnabled(!then);
-        yes->setVisible(interactive);
-        no->setVisible(interactive);
+        panel->setEnabled(!then && !installing);
     }
     void read() {
         auto part = QString::fromLocal8Bit(proc.readAllStandardOutput());
@@ -65,15 +72,13 @@ class Orbit : public QWidget {
         if (!then) return;
         read();
         auto callback = std::exchange(then, {});
-        interactive = false;
         controls();
         status->setText(ok ? "Готово" : "Ошибка");
         if (ok) callback(output);
         else note("Команда не выполнена. Проверьте журнал и путь к SDK.");
     }
-    void run(QString file, QStringList args, std::function<void(QString)> callback = [](QString){},
-             bool prompt = false, QByteArray input = {}) {
-        if (then) return;
+    void run(QString file, QStringList args, std::function<void(QString)> callback = [](QString){}) {
+        if (then || installing) return;
         if (!QFileInfo(file).isFile()) {
             note("Файл не найден — " + file);
             return;
@@ -81,21 +86,12 @@ class Orbit : public QWidget {
         note("› " + QFileInfo(file).fileName() + " " + args.join(' '));
         output.clear();
         then = std::move(callback);
-        interactive = prompt;
         controls();
-        status->setText(prompt ? "Читайте условия в журнале" : "Выполняется…");
+        status->setText("Выполняется…");
         proc.setProcessEnvironment(environment());
         proc.setWorkingDirectory(QFileInfo(file).absolutePath());
-#ifdef Q_OS_WIN
-        // Batch commands only use fixed arguments and a fixed filename.
-        if (file.endsWith(".bat")) {
-            args = QStringList{"/d", "/c", QFileInfo(file).fileName()} + args;
-            file = qEnvironmentVariable("SystemRoot") + "/System32/cmd.exe";
-        }
-#endif
         proc.start(file, args);
-        if (!input.isEmpty()) proc.write(input);
-        if (!prompt) proc.closeWriteChannel();
+        proc.closeWriteChannel();
     }
     void refresh() {
         devices->clear();
@@ -103,7 +99,8 @@ class Orbit : public QWidget {
         controls();
         if (!QFileInfo::exists(emulator())) {
             status->setText("Нужен Android SDK");
-            note("Выберите корневую папку SDK. Для первой установки нужны Java и Android SDK Command-line Tools в cmdline-tools/latest.");
+            note("Установите Android или выберите существующий SDK.");
+            firstLaunch();
             return;
         }
         run(emulator(), {"-list-avds"}, [this](QString list){
@@ -112,39 +109,47 @@ class Orbit : public QWidget {
                 if (line.contains(QRegularExpression("^[A-Za-z0-9._-]+$"))) devices->addItem(line);
             }
             if (devices->count()) devices->setCurrentIndex(0);
-            if (!devices->count()) note("Нет виртуальных устройств. Нажмите «Создать Android 15».");
+            if (!devices->count()) note("Нет виртуальных устройств. Нажмите «Установить Android 15».");
             controls();
+            firstLaunch();
+            if (!QFileInfo::exists(adb())) return;
             run(adb(), {"devices"}, [this](QString data){
                 for (auto line : data.split('\n')) {
                     auto fields = line.simplified().split(' ');
                     if (fields.size() >= 2 && fields[0].contains(QRegularExpression("^emulator-[0-9]+$"))
                         && fields[1]=="device") targets->addItem(fields[0]);
-                if (targets->count()) targets->setCurrentIndex(0);
                 }
+                if (targets->count()) targets->setCurrentIndex(0);
                 controls();
             });
         });
     }
     void setup() {
-        QString dir = root()+"/cmdline-tools/latest/bin/";
-#ifdef Q_OS_WIN
-        QString ext = ".bat";
-#else
-        QString ext;
-#endif
-        QString avd = dir+"avdmanager"+ext, manager = dir+"sdkmanager"+ext;
-        if (!QFileInfo::exists(manager) || !QFileInfo::exists(avd)) {
-            note("Распакуйте Command-line Tools так, чтобы sdkmanager и avdmanager находились в " + dir);
-            return;
-        }
-        if (QMessageBox::question(this,"Android 15",
-            "Скачать пакеты Google (несколько ГБ) и создать Orbit_35? Прочитайте лицензии в журнале и ответьте на запросы кнопками под ним.") != QMessageBox::Yes) return;
-        QString image = "system-images;android-35;google_apis;x86_64";
-        run(manager, {"platform-tools","emulator", image}, [=](QString){
-            if (devices->findText("Orbit_35") >= 0) { refresh(); return; }
-            run(avd, {"create","avd","-n","Orbit_35","-k",image,"-d","pixel_6"},
-                [this](QString){ refresh(); }, false, "no\n");
-        }, true);
+        if (then || installing) return;
+        QMessageBox box(QMessageBox::Question, "Установка Android 15",
+            "Orbit скачает с серверов Google недостающие компоненты Android Emulator, "
+            "ADB и образ Android 15 (до 2,3 ГБ) и создаст устройство Orbit_35.<br><br>"
+            "Папка SDK — "+root().toHtmlEscaped()+
+            "<br>Рекомендуется 12 ГБ свободного места.<br><br>"
+            "Принимаете <a href='https://developer.android.com/studio/terms'>условия Android SDK</a> "
+            "и хотите начать установку?", QMessageBox::Yes|QMessageBox::No,this);
+        box.setTextFormat(Qt::RichText);
+        box.setTextInteractionFlags(Qt::TextBrowserInteraction);
+        box.button(QMessageBox::Yes)->setText("Принять и установить");
+        box.button(QMessageBox::No)->setText("Позже");
+        box.setDefaultButton(QMessageBox::No);
+        if (box.exec()!=QMessageBox::Yes) return;
+        installing=true;
+        cancelled=false;
+        controls();
+        note("Подготовка Android 15 · "+root());
+        installer.setFuture(QtConcurrent::run([this,path=root()]{
+            return Setup::install(path,cancelled,[this](QString msg){
+                QMetaObject::invokeMethod(this,[this,msg]{
+                    if(installing) status->setText(msg);
+                },Qt::QueuedConnection);
+            });
+        }));
     }
     void start() {
         QStringList args{"-avd",devices->currentText(),"-memory",QString::number(ram->value()),
@@ -204,16 +209,14 @@ public:
             if (!dir.isEmpty()) { sdk->setText(dir); QSettings().setValue("sdk",dir); refresh(); }
         })});
         sdk->setReadOnly(true);
-        row(form,{button("Скачать инструменты",[]{
-            QDesktopServices::openUrl(QUrl("https://developer.android.com/studio#command-tools"));
-        }),button("Создать Android 15",[this]{setup();}),
+        row(form,{button("Установить Android 15",[this]{setup();}),
         button("Ускорение CPU",[this]{run(emulator(),{"-accel-check"});})});
         devices->setPlaceholderText("Выберите устройство");
         devices->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
         row(form,{new QLabel("Устройство"),devices,button("Обновить",[this]{refresh();})});
         ram->setRange(1536,8192);
         ram->setSingleStep(512);
-        ram->setValue(3072);
+        ram->setValue(1536);
         ram->setSuffix(" МБ");
         gpu->addItems({"auto","host","software"});
         row(form,{new QLabel("Память"),ram,new QLabel("Графика"),gpu,cold});
@@ -225,11 +228,17 @@ public:
         log->setReadOnly(true);
         log->setMaximumBlockCount(4000);
         layout->addWidget(log,1);
-        row(layout,{yes,no,button("Прервать команду",[this]{if (then) proc.kill();}),
+        row(layout,{button("Прервать команду",[this]{cancelled=true; if (then) proc.kill();}),
                     button("Очистить журнал",[this]{log->clear();})});
         connect(launch,&QPushButton::clicked,this,[this]{start();});
-        connect(yes,&QPushButton::clicked,this,[this]{proc.write("y\n");});
-        connect(no,&QPushButton::clicked,this,[this]{proc.write("n\n");});
+        connect(&installer,&QFutureWatcher<QString>::finished,this,[this]{
+            installing=false;
+            controls();
+            const auto error=installer.result();
+            if(!error.isEmpty()) { status->setText("Установка прервана"); note(error); return; }
+            note("Android установлен. Выберите Orbit_35 и нажмите «Запустить Android».");
+            refresh();
+        });
         connect(install,&QPushButton::clicked,this,[this]{
             auto file = QFileDialog::getOpenFileName(this,"Установить APK",{},"Android (*.apk)");
             if (!file.isEmpty()) run(adb(),{"-s",targets->currentText(),"install","-r",file});
@@ -251,6 +260,8 @@ public:
         refresh();
     }
     ~Orbit() override {
+        cancelled=true;
+        installer.waitForFinished();
         proc.disconnect(this);
         if (proc.state()!=QProcess::NotRunning) {proc.kill();proc.waitForFinished(2000);}
     }
@@ -259,6 +270,12 @@ int main(int argc,char **argv) {
     QApplication app(argc,argv);
     app.setOrganizationName("Orbit");
     app.setApplicationName("Orbit");
+    if (app.arguments().contains("--install-sdk") && app.arguments().contains("--accept-android-sdk-license")) {
+        std::atomic_bool stop{false};
+        auto error=Setup::install(defaultSdk(),stop,[](QString text){ QTextStream(stdout)<<text<<Qt::endl; });
+        if(!error.isEmpty()) QTextStream(stderr)<<error<<Qt::endl;
+        return error.isEmpty()?0:1;
+    }
     Orbit window;
     window.show();
     if (app.arguments().contains("--smoke-test")) QTimer::singleShot(500,&app,&QCoreApplication::quit);

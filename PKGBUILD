@@ -1,13 +1,12 @@
 pkgname=orbit-android
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="Native Qt manager for Android Emulator"
 arch=(x86_64)
 license=('MIT')
-depends=(qt6-base gcc-libs glibc)
-optdepends=('jre21-openjdk: SDK command line tools')
-source=(Orbit.pro main.cpp orbit.desktop LICENSE)
-sha256sums=(SKIP SKIP SKIP SKIP)
+depends=(qt6-base gcc-libs glibc curl libarchive libpulse alsa-lib nss libx11 libxcomposite libxcursor libxrandr vulkan-icd-loader)
+source=(Orbit.pro main.cpp setup.h orbit.desktop LICENSE)
+sha256sums=(SKIP SKIP SKIP SKIP SKIP)
 build() {
   qmake6 Orbit.pro
   make

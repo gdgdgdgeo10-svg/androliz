@@ -1,40 +1,27 @@
 # Androliz • Orbit
 
-Нативное приложение на C++17 и Qt 6 для Arch Linux и Windows x64. Orbit запускает [Android Emulator](https://developer.android.com/studio/run/emulator-commandline) в отдельном окне. Движок, ADB и образ Android устанавливаются из Android SDK отдельно. Проект не распространяет пакеты Google.
+Orbit запускает Android 15 в отдельном окне через Android Emulator. Можно выбрать объём памяти и режим графики, запускать существующие виртуальные устройства и устанавливать APK. Интерфейс на русском языке.
 
-## Скачать и запустить
+## Установка на Arch Linux x86_64
 
-В [GitHub Actions](https://github.com/gdgdgdgeo10-svg/androliz/actions) выберите успешную сборку Orbit и скачайте нужный архив из Artifacts, войдя в GitHub. Распакуйте ZIP.
+Вставьте команду в терминал. Она скачает [последний релиз](https://github.com/gdgdgdgeo10-svg/androliz/releases/latest), проверит SHA-256 и передаст пакет в pacman. Для установки потребуются права администратора.
 
-* Arch Linux x86_64 — в папке с пакетом выполните `sudo pacman -U ./orbit-android-[0-9]*.pkg.tar.zst`. Откройте Orbit в меню или командой `orbit`.
-* Windows x64 — запустите `orbit.exe` из распакованной папки. Оставьте DLL и подпапки рядом с программой. При необходимости установите [Microsoft Visual C++ Redistributable x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+```bash
+curl -fsSL https://raw.githubusercontent.com/gdgdgdgeo10-svg/androliz/main/install.sh | bash
+```
+
+Запустите **Orbit** из меню или командой `orbit` от обычного пользователя. Для обновления повторите команду установки. Для аппаратного ускорения нужен доступ к /dev/kvm.
+
+## Windows 10/11 x64
+
+[Скачайте ZIP](https://github.com/gdgdgdgeo10-svg/androliz/releases/latest/download/Orbit-Windows-x64.zip), распакуйте всю папку и откройте **orbit.exe**. Используются системные curl.exe и tar.exe. Для ускорения включите компонент Windows Hypervisor Platform и перезагрузите компьютер.
 
 ## Первый запуск
 
-Если уже есть Android Studio, в Orbit укажите через «Выбрать» корень SDK с каталогами emulator и platform-tools. Созданные в Device Manager устройства появятся после обновления. Можно сразу переходить к шагу 4.
+1. Убедитесь, что в UEFI включена виртуализация и на диске есть 12 ГБ свободного места. Кнопка «Ускорение CPU» проверяет [аппаратное ускорение](https://developer.android.com/studio/run/emulator-acceleration) после установки.
+2. Прочитайте [условия Android SDK](https://developer.android.com/studio/terms). После подтверждения Orbit скачает ADB, Android Emulator и образ Android 15 Google APIs x86_64 с серверов Google (до 2,3 ГБ), проверит архивы и создаст Orbit_35. Android Studio и Java не нужны. Пакеты Google в релиз не входят.
+3. По умолчанию SDK находится в `~/Android/Sdk` на Arch или `%LOCALAPPDATA%\\Android\\Sdk` на Windows. Для выбора уже установленного SDK нажмите «Позже», затем «Выбрать». Если скачивание прервалось, нажмите «Установить Android 15» для продолжения.
+4. Выберите Orbit_35 и нажмите «Запустить Android». При проблемах с графикой попробуйте software и холодный старт. Первый запуск занимает больше времени.
+5. После загрузки нажмите «Обновить», выберите emulator-… в списке ADB для установки APK или остановки. Закрытие Orbit оставляет Android запущенным.
 
-1. Включите виртуализацию CPU в UEFI. На Arch проверьте доступ на чтение и запись к /dev/kvm. На Windows включите компонент Windows Hypervisor Platform и перезагрузитесь. [Проверка ускорения](https://developer.android.com/studio/run/emulator-acceleration).
-2. Для создания устройства из Orbit установите JDK 21 (Arch — `sudo pacman -S jdk21-openjdk`, Windows — JDK 21 с java в PATH), затем перезапустите Orbit. Скачайте [Command-line Tools](https://developer.android.com/studio#command-tools) для своей ОС. Распакуйте содержимое каталога cmdline-tools в подпапку cmdline-tools/latest внутри SDK. Сохраните bin, lib и остальные файлы вместе.
-
-   Arch — `~/Android/Sdk/cmdline-tools/latest/bin/sdkmanager`  
-   Windows — `%LOCALAPPDATA%\Android\Sdk\cmdline-tools\latest\bin\sdkmanager.bat`
-
-3. Укажите папку Sdk и нажмите «Создать Android 15». Прочитайте запросы [sdkmanager](https://developer.android.com/tools/sdkmanager) в журнале. Отвечайте y или n только при запросе. Будут загружены emulator, platform-tools и образ Google APIs x86_64 API 35. Дождитесь создания Orbit_35. При ошибке можно создать AVD вручную через Device Manager Android Studio.
-4. Нажмите «Ускорение CPU», выберите устройство, объём памяти и режим графики. Начните с auto. Нажмите «Запустить Android». При чёрном экране попробуйте software и холодный старт.
-5. Дождитесь рабочего стола Android и нажмите «Обновить». Выберите нужный номер emulator-… для установки APK или остановки. Подключённые по USB телефоны в этот список не попадают. Закрытие Orbit оставляет Android запущенным.
-
-## Сборка из исходников
-
-Arch — установите base-devel и qt6-base, затем из корня репозитория запустите `makepkg -si` обычным пользователем. Для сборки без установки достаточно `makepkg`.
-
-Windows — установите Visual Studio 2022 с рабочей нагрузкой C++ и Qt 6.8.x MSVC 2022 x64. В x64 Native Tools Command Prompt с каталогом Qt bin в PATH выполните
-
-```bat
-mkdir build
-cd build
-qmake ..\Orbit.pro "CONFIG+=release"
-nmake release
-windeployqt --release --compiler-runtime release\orbit.exe
-```
-
-GitHub Actions собирает обе платформы при push, pull request и ручном запуске. Тест --smoke-test открывает и закрывает окно без загрузки Android. Для проверки гостевой ОС нужны SDK, образ и поддержка виртуализации. Лицензия MIT распространяется на код Orbit. Qt и Android SDK имеют собственные условия использования.
+Версии для обеих ОС проверяются в [GitHub Actions](https://github.com/gdgdgdgeo10-svg/androliz/actions). Готовые пакеты находятся в [Releases](https://github.com/gdgdgdgeo10-svg/androliz/releases). MIT распространяется на код Orbit. Qt и Android SDK имеют собственные условия использования.

@@ -1,0 +1,131 @@
+#pragma once
+#include <QtCore>
+#include <functional>
+#include <atomic>
+
+// Stable packages listed in Google's repository2-1.xml and sys-img2-1.xml.
+// Pin the exact archive size and published digest before extracting anything.
+namespace Setup {
+struct Package {
+    QString name, url, sha1, folder, marker;
+    qint64 size;
+};
+inline QList<Package> packages() {
+    return {
+#ifdef Q_OS_WIN
+        {"ADB", "platform-tools_r37.0.3-win.zip", "7fea85bc18d0480bc81d3603952d666f49496e5a", "platform-tools","adb.exe",8188601},
+        {"Android Emulator","emulator-windows_x64-16970787.zip","7599293267e61ce67423f87848ff8219da09258b","emulator","emulator.exe",456613348},
+#else
+        {"ADB","platform-tools_r37.0.3-linux.zip","e1579b288a7ae4e9bc28dedec6a154d78b3c04ed","platform-tools","adb",9571024},
+        {"Android Emulator","emulator-linux_x64-16970787.zip","5f7314368fc6c05c937f6991bb4106214dc389e7","emulator","emulator",350068887},
+#endif
+        {"Android 15","sys-img/google_apis/x86_64-35_r09.zip","0103e6dab21290c4b9d16550a3ce99476f884eef",
+         "system-images/android-35/google_apis/x86_64","system.img",1738815903}
+    };
+}
+inline QString avdHome() {
+    auto base = qEnvironmentVariable("ANDROID_USER_HOME",QDir::homePath()+"/.android");
+    return QDir::fromNativeSeparators(qEnvironmentVariable("ANDROID_AVD_HOME",base+"/avd"));
+}
+inline bool save(const QString &path, const QByteArray &data) {
+    QSaveFile f(path);
+    return f.open(QIODevice::WriteOnly) && f.write(data)==data.size() && f.commit();
+}
+inline QString createDevice() {
+    const QString home=avdHome(), path=home+"/Orbit_35.avd", ini=home+"/Orbit_35.ini";
+    if (QFileInfo::exists(ini))
+        return {}; // Never overwrite an existing AVD.
+    if (!QDir().mkpath(home) || !QDir().mkdir(path))
+        return "Не удалось создать папку устройства. Проверьте " + path;
+    QByteArray config =
+        "AvdId=Orbit_35\navd.ini.displayname=Orbit_35\nabi.type=x86_64\nhw.cpu.arch=x86_64\n"
+        "hw.cpu.ncore=2\nhw.ramSize=1536\nvm.heapSize=192\nhw.lcd.width=720\nhw.lcd.height=1280\n"
+        "hw.lcd.density=320\nhw.keyboard=yes\nhw.mainKeys=no\nhw.gpu.enabled=yes\nhw.gpu.mode=auto\n"
+        "hw.camera.back=none\nhw.camera.front=none\nshowDeviceFrame=no\ndisk.dataPartition.size=4G\n"
+        "image.sysdir.1=system-images/android-35/google_apis/x86_64/\n"
+        "tag.id=google_apis\ntag.display=Google APIs\nPlayStore.enabled=false\n";
+    if (!save(path+"/config.ini",config) ||
+        !save(ini,"avd.ini.encoding=UTF-8\npath="+QDir::toNativeSeparators(path).toUtf8()+"\ntarget=android-35\n")) {
+        QFile::remove(path+"/config.ini");
+        QDir().rmdir(path);
+        return "Не удалось записать настройки устройства в " + home;
+    }
+    return {};
+}
+
+using Report=std::function<void(QString)>;
+inline QString install(QString root,std::atomic_bool &cancel,Report report) {
+    const QString cache=root+"/.orbit-cache";
+    if (!QDir().mkpath(cache)) return "Нет доступа для записи в "+root;
+    QLockFile lock(cache+"/install.lock");
+    if (!lock.tryLock()) return "Установка уже запущена в другом окне.";
+#ifdef Q_OS_WIN
+    const auto tools=qEnvironmentVariable("SystemRoot")+"/System32/";
+    const auto curl=tools+"curl.exe", tar=tools+"tar.exe";
+#else
+    const QString curl="/usr/bin/curl", tar="/usr/bin/bsdtar";
+#endif
+    const QString stopped="Установка остановлена. Повторите её для продолжения.";
+    for (auto p:packages()) {
+        if (cancel) return stopped;
+        QString dest=root+"/"+p.folder;
+        if (QFileInfo::exists(dest+"/"+p.marker)) continue;
+        if (QFileInfo::exists(dest))
+            return "Папка неполная. Чтобы сохранить ваши данные, установка остановлена. Выберите другой SDK или проверьте "+dest;
+        QString part=cache+"/"+p.url.section('/',-1)+".part";
+        auto progress=[&]{
+            report(p.name+" · "+QString::number(QFileInfo(part).size()/1048576)+" / "+QString::number(p.size/1048576)+" МиБ");
+        };
+        auto execute=[&](QString program,QStringList args,bool download)->QString {
+            QProcess child;
+            child.start(program,args);
+            if(!child.waitForStarted()) return program+" — "+child.errorString();
+            while(!child.waitForFinished(700) && child.state()!=QProcess::NotRunning) {
+                if(cancel) { child.kill(); child.waitForFinished(); return stopped; }
+                if(download) progress();
+            }
+            if(child.exitStatus()==QProcess::NormalExit && child.exitCode()==0) return {};
+            return program+" — "+QString::fromLocal8Bit(child.readAllStandardError()).right(700);
+        };
+        if (QFileInfo(part).size()>p.size) QFile::remove(part);
+        for(int attempt=0;QFileInfo(part).size()<p.size;++attempt) {
+            if(cancel) return stopped;
+            progress();
+            auto error=execute(curl,{"-q","--proto","=https","-fsSL","--connect-timeout","25",
+                "--speed-limit","1024","--speed-time","45","-C","-","-o",part,
+                "https://dl.google.com/android/repository/"+p.url},true);
+            if(cancel) return stopped;
+            if(error.isEmpty()) break;
+            if(attempt>=9) return error+"\nНажмите «Установить Android 15» для докачки.";
+            report("Повтор подключения · "+p.name);
+            QThread::sleep(2);
+        }
+        report("Проверка · "+p.name);
+        QFile input(part);
+        QCryptographicHash hash(QCryptographicHash::Sha1);
+        if (!input.open(QIODevice::ReadOnly)) return input.errorString();
+        while(!input.atEnd()) {
+            if(cancel) return stopped;
+            auto chunk=input.read(1024*1024);
+            if(chunk.isEmpty()) return input.errorString();
+            hash.addData(chunk);
+        }
+        input.close();
+        if(input.size()!=p.size || hash.result().toHex()!=p.sha1.toLatin1()) {
+            QFile::remove(part);
+            return "Повреждён архив "+p.name+". Повторите установку.";
+        }
+        report("Распаковка · "+p.name);
+        QTemporaryDir tmp(cache+"/unpack-XXXXXX");
+        if(!tmp.isValid()) return tmp.errorString();
+        auto error=execute(tar,{"-xf",part,"-C",tmp.path()},false);
+        if(!error.isEmpty()) return error;
+        if(cancel) return stopped;
+        auto staged=tmp.path()+"/"+p.folder.section('/',-1);
+        if(!QFileInfo::exists(staged+"/"+p.marker) || !QDir().mkpath(QFileInfo(dest).absolutePath())
+           || !QDir().rename(staged,dest)) return "Не удалось установить "+p.name+" в "+dest;
+        QFile::remove(part);
+    }
+    return createDevice();
+}
+}

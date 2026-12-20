@@ -19,7 +19,7 @@ jobs:
         run: |
           useradd -m builder
           cd source
-          cp Orbit.pro main.cpp PKGBUILD LICENSE orbit.desktop /home/builder/
+          cp Orbit.pro main.cpp setup.h PKGBUILD LICENSE orbit.desktop /home/builder/
           cd /home/builder
           runuser -u builder -- makepkg --noconfirm
           runuser -u builder -- env QT_QPA_PLATFORM=offscreen ./src/orbit --smoke-test
@@ -67,3 +67,39 @@ jobs:
           name: Orbit-Windows-x64
           path: dist/
           if-no-files-found: error
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [arch, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release-main
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Orbit-Arch-x64
+          path: arch
+      - uses: actions/download-artifact@v4
+        with:
+          name: Orbit-Windows-x64
+          path: windows
+      - name: Publish new package versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=(arch/orbit-android-*.pkg.tar.zst)
+          [[ ${#files[@]} == 1 && ${files[0]} =~ orbit-android-([0-9]+\.[0-9]+\.[0-9]+)-[0-9]+-x86_64.pkg.tar.zst$ ]]
+          tag="v${BASH_REMATCH[1]}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists"
+            exit 0
+          fi
+          cp "${files[0]}" orbit-android-x86_64.pkg.tar.zst
+          (cd windows && zip -qr ../Orbit-Windows-x64.zip .)
+          sha256sum orbit-android-x86_64.pkg.tar.zst Orbit-Windows-x64.zip > SHA256SUMS
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Orbit $tag" \
+            --notes 'Arch Linux x86_64 и Windows x64. При первом запуске подтвердите условия Android SDK для загрузки Android 15. Инструкция по установке в README.' \
+            orbit-android-x86_64.pkg.tar.zst Orbit-Windows-x64.zip SHA256SUMS
