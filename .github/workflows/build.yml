@@ -1,0 +1,61 @@
+name: Orbit
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  arch:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm --needed git qt6-base
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build Arch package and test
+        run: |
+          useradd -m builder
+          cp Orbit.pro main.cpp PKGBUILD LICENSE orbit.desktop /home/builder/
+          cd /home/builder
+          runuser -u builder -- makepkg --noconfirm
+          runuser -u builder -- env QT_QPA_PLATFORM=offscreen ./src/orbit --smoke-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Orbit-Arch-x64
+          path: /home/builder/orbit-android-[0-9]*.pkg.tar.zst
+          if-no-files-found: error
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+      - name: Compile and deploy
+        shell: cmd
+        run: |
+          mkdir build
+          cd build
+          qmake ..\Orbit.pro "CONFIG+=release" || exit /b 1
+          nmake release || exit /b 1
+          mkdir ..\dist
+          copy release\orbit.exe ..\dist\ || exit /b 1
+          cd ..\dist
+          windeployqt --release --no-translations --compiler-runtime orbit.exe || exit /b 1
+          copy ..\README.md .
+          copy ..\LICENSE .
+      - name: Test Windows GUI
+        shell: pwsh
+        run: |
+          $p = Start-Process .\dist\orbit.exe -ArgumentList '--smoke-test' -PassThru
+          if (!$p.WaitForExit(30000) -or $p.ExitCode -ne 0) { throw 'GUI test failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Orbit-Windows-x64
+          path: dist/
+          if-no-files-found: error

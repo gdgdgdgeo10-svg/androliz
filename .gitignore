@@ -1,0 +1,9 @@
+build/
+pkg/
+src/
+*.pkg.tar.*
+*.user
+.qmake.stash
+Makefile*
+*.o
+orbit

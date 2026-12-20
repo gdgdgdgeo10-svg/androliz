@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Orbit
+Comment=Android Emulator manager
+Exec=orbit
+Icon=phone
+Categories=Development;Emulator;
+Terminal=false
