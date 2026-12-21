@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.androliz.eclipse" android:versionCode="1">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+    <uses-permission android:name="android.permission.SET_WALLPAPER"/>
+    <application android:allowBackup="false" android:label="androliz">
+        <receiver android:name=".Apply" android:exported="true" android:permission="android.permission.DUMP"/>
+    </application>
+</manifest>

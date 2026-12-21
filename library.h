@@ -6,15 +6,32 @@ struct Result {
     QString name, serial;
     bool ready=false;
 };
-inline QString call(QString adb,QStringList args) {
+inline QString call(QString adb,QStringList args,int timeout=4500) {
     QProcess p;
     p.start(adb,args);
-    if(!p.waitForStarted(2500)||!p.waitForFinished(4500)||p.exitCode()!=0) {
+    if(!p.waitForStarted(2500)||!p.waitForFinished(timeout)||p.exitCode()!=0) {
         p.kill();
         p.waitForFinished(500);
         return {};
     }
     return QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+}
+inline bool setWallpaper(QString adb, QString serial, QString name) {
+    const QString pkg="io.github.androliz.eclipse";
+    auto invoke=[&](QStringList args) {
+        return call(adb,QStringList{"-s",serial}+args,60000);
+    };
+    QTemporaryDir tmp;
+    auto file=tmp.filePath("eclipse.apk");
+    if(!tmp.isValid() || !QFile::copy(":/eclipse.apk",file)) return false;
+    QFile::setPermissions(file,QFile::ReadOwner|QFile::WriteOwner);
+    if(invoke({"emu","avd","name"}).section('\n',0,0).trimmed()!=name) return false;
+    // Do not replace an existing package. Only remove the helper we installed.
+    if(!invoke({"install","-R",file}).contains("Success")) return false;
+    auto result=invoke({"shell","am","broadcast","--include-stopped-packages","-n",pkg+"/.Apply"});
+    if(invoke({"emu","avd","name"}).section('\n',0,0).trimmed()==name)
+        invoke({"uninstall",pkg});
+    return result.contains("result=42");
 }
 inline Result detect(QString adb,QString name) {
     Result state{name,{},false};

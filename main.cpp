@@ -25,12 +25,25 @@ static QString defaultSdk() {
 class androliz : public QWidget {
     QLineEdit *sdk = new QLineEdit(defaultSdk());
     QComboBox *devices = new Style::DeviceMenu, *gpu = new Style::DeviceMenu;
-    QSpinBox *ram = new Style::MemoryBox;
+    QSpinBox *ram = new Style::MemoryBox, *cores = new Style::MemoryBox;
+    QComboBox *storage = new Style::DeviceMenu;
+    QPushButton *useDisk = new QPushButton("Выбрать диск");
+    QFutureWatcher<bool> wallpaper;
+    QString wallpaperDevice;
+    bool autoPending = !QCoreApplication::arguments().contains("--smoke-test");
+    bool managed() const {
+        return Setup::play(devices->currentText()) || devices->currentText()=="androliz_35";
+    }
+    void applyWallpaper() {
+        if(!online || !managed() || wallpaper.isRunning() ||
+           QSettings().value("eclipse/"+devices->currentText()).toBool()) return;
+        wallpaperDevice=devices->currentText();
+        wallpaper.setFuture(QtConcurrent::run(Library::setWallpaper,adb(),serial,wallpaperDevice));
+    }
     QCheckBox *cold = new QCheckBox("Холодный старт");
     QCheckBox *night = new QCheckBox("Тёмная тема Android в профилях androliz");
     void applyTheme() {
-        const auto name=devices->currentText();
-        if(!online || serial.isEmpty() || (name!="androliz_play_35" && name!="androliz_35")) return;
+        if(!online || serial.isEmpty() || !managed()) return;
         auto job=new QProcess(this);
         connect(job,&QProcess::finished,this,[this,job](int code,QProcess::ExitStatus exit){
             if(code || exit!=QProcess::NormalExit) note("Не удалось переключить тему Android.");
@@ -40,7 +53,7 @@ class androliz : public QWidget {
     }
     QPlainTextEdit *log = new QPlainTextEdit;
     QLabel *status = new QLabel;
-    QPushButton *launch = new QPushButton("▶   Запустить Android");
+    QPushButton *launch = new QPushButton;
     QPushButton *install = new QPushButton("Установить APK");
     QFutureWatcher<QString> installer;
     std::atomic_bool cancelled{false};
@@ -89,18 +102,22 @@ class androliz : public QWidget {
     void controls() {
         bool busy=bool(then)||installing;
         bool active=!serial.isEmpty()||boot.isValid();
+        bool waiting=!online && (active || (autoPending && devices->count()>0));
+        screen->setWaiting(waiting);
+        useDisk->setEnabled(!active && !busy && Setup::play(devices->currentText()));
         bool available=devices->currentIndex()>=0 && QFileInfo::exists(adb());
-        panel->setEnabled(!busy && !boot.isValid());
+        panel->setEnabled(!busy);
         screen->attach(active?devices->currentText():QString());
         market->setEnabled(!busy && !boot.isValid() && (!active || online));
         launch->setIcon(Style::icon(active?"stop":"start",QColor("#ffffff")));
-        launch->setText(!available?"Установить Android":active?"Остановить":"Запустить Android");
+        launch->setVisible(!available || active);
+        launch->setText(!available?"Установить Android":"Остановить");
         launch->setEnabled(!busy && (!active||!serial.isEmpty()));
         devices->setEnabled(!busy && !active);
         install->setEnabled(!busy && available && !boot.isValid() && (!active||online));
         keys->setEnabled(!busy && online);
         grid->setEnabled(!busy && (!active||online));
-        state->setText(installing?"Установка":online?"●  В сети":active?"Запуск…":"Не в сети");
+        state->setText(installing?"Установка":online?"●  В сети":waiting?"Запуск…":"Не в сети");
         state->setStyleSheet(online?"color:#eeeeee":"color:#a7a7a7");
     }
     void showApps() {
@@ -130,7 +147,7 @@ class androliz : public QWidget {
             item->setTextAlignment(Qt::AlignLeft|Qt::AlignVCenter);
         }
         empty->setText(!apps.isEmpty()?"По вашему запросу ничего не найдено":
-            online?"Читаем список приложений…":"Запустите Android или перетащите сюда APK");
+            online?"Читаем список приложений…":"Приложения появятся после загрузки Android");
         empty->setVisible(grid->count()==0);
         grid->setVisible(grid->count()!=0);
     }
@@ -180,6 +197,13 @@ class androliz : public QWidget {
         if(path.isEmpty() || !install->isEnabled()) return;
         apk=path;
         if(online) deliver(); else start();
+    }
+    void changeEvent(QEvent *event) override {
+        QWidget::changeEvent(event);
+        if(event->type()==QEvent::WindowStateChange){
+            screen->pause(isMinimized());
+            if(!isMinimized())scanDevice();
+        }
     }
     void resizeEvent(QResizeEvent *event) override {
         QWidget::resizeEvent(event);
@@ -246,12 +270,16 @@ class androliz : public QWidget {
             return;
         }
         run(emulator(), {"-list-avds"}, [this](QString list){
+            QSignalBlocker block(devices);
             for (auto line : list.split('\n')) {
                 line = line.trimmed();
                 if (line.contains(QRegularExpression("^[A-Za-z0-9._-]+$"))) devices->addItem(line);
             }
             if (devices->count()) {
-                int index=devices->findText("androliz_play_35");
+                int index=devices->findText(QSettings().value("device").toString());
+                if(index<0) index=devices->findText("androliz_play_35");
+                block.unblock();
+                devices->setCurrentIndex(-1);
                 devices->setCurrentIndex(qMax(0,index));
             }
             controls();
@@ -261,7 +289,7 @@ class androliz : public QWidget {
     }
     void setup() {
         if (then || installing) return;
-        if(!serial.isEmpty()){QMessageBox::information(this,"Google Play","Перед установкой остановите Android.");return;}
+        if(boot.isValid()||!serial.isEmpty()){QMessageBox::information(this,"Google Play","Перед установкой остановите Android.");return;}
         QMessageBox box(QMessageBox::Question, "Установка Android 15",
             "androliz скачает с серверов Google недостающие компоненты Android Emulator, "
             "ADB и официальный образ Android 15 с Google Play (до 2,3 ГБ) и создаст устройство androliz_play_35.<br><br>"
@@ -291,7 +319,7 @@ class androliz : public QWidget {
     void start() {
         if (boot.isValid() || devices->currentIndex()<0 || installing || then || !serial.isEmpty()) return;
         QStringList args{"-no-window","-grpc-use-token","-avd",devices->currentText(),"-memory",QString::number(ram->value()),
-                         "-gpu",gpu->currentText()};
+                         "-cores",QString::number(cores->value()),"-gpu",gpu->currentText()};
         if (ram->value()<2560) {
             args << "-lowram" << "-no-snapshot" << "-no-boot-anim" << "-feature" << "-Vulkan";
             note("Экономия памяти · снимки состояния и Vulkan отключены.");
@@ -306,12 +334,16 @@ class androliz : public QWidget {
         vm.setStandardOutputFile(path,QIODevice::Append);
         vm.setProcessChannelMode(QProcess::MergedChannels);
         if (vm.startDetached()) {
-            boot.start(); controls(); screen->setFocus();
+            boot.start(); clock.setInterval(3000); controls(); screen->setFocus();
             note("Запуск "+devices->currentText()+" · "+path);
-            status->setText("Ожидаем загрузки Android…");
+            status->setText("Ожидание запуска…");
         } else {pending.clear(); apk.clear(); status->setText(vm.errorString());}
     }
 public:
+    bool readyForTest() const {
+        return online && screen->live() && apps.contains("com.android.vending")
+            && QSettings().value("eclipse/"+devices->currentText()).toBool();
+    }
     androliz() {
         setWindowTitle("androliz");
         setObjectName("main");
@@ -377,7 +409,7 @@ public:
         market->setText(" Google Play");
         install->setIcon(Style::icon("apk"));install->setText(" APK");install->setToolTip("Установить APK");
         connect(market,&QPushButton::clicked,this,[this]{
-            if(!apps.contains("com.android.vending") && devices->currentText()!="androliz_play_35"){
+            if(!apps.contains("com.android.vending") && !Setup::play(devices->currentText())){
                 int index=devices->findText("androliz_play_35");
                 if(!serial.isEmpty()){
                     QMessageBox::information(this,"Google Play","Сначала остановите текущее устройство. Google Play использует отдельный профиль Android.");
@@ -426,7 +458,7 @@ public:
         auto stage=new Style::Stage;
         auto canvas=new QVBoxLayout(stage);canvas->setContentsMargins(6,5,6,9);canvas->setSpacing(2);
         canvas->addWidget(screen,1);
-        screen->wake=[this]{if(launch->isEnabled()&&serial.isEmpty()&&!boot.isValid())launch->click();};
+        screen->wake=[this]{if(devices->count() && QFileInfo::exists(adb()))start();else setup();};
         keys->setObjectName("nav");
         auto tools=new QHBoxLayout(keys);tools->setSpacing(15);tools->setContentsMargins(14,4,14,4);
         auto key=[&](QString icon,QString name,QByteArray code,QString fallback){
@@ -451,18 +483,42 @@ public:
         auto form=new QVBoxLayout(panel);form->setContentsMargins(0,0,0,0);form->setSpacing(12);
         sdk->setReadOnly(true);
         row(form,{new QLabel("Android SDK"),sdk,button("Выбрать…",[this]{
+            if(boot.isValid() || !serial.isEmpty()){note("Сначала остановите Android.");return;}
             auto dir=QFileDialog::getExistingDirectory(this,"Android SDK",root());
             if(!dir.isEmpty()){ sdk->setText(dir); QSettings().setValue("sdk",dir); refresh(); }
         })});
         row(form,{button("Установить Google Play",[this]{setup();}),
             button("Ускорение CPU",[this]{run(emulator(),{"-accel-check"});}),
-            button("Обновить устройства",[this]{refresh();})});
-        ram->setRange(1280,8192); ram->setSingleStep(256);
+            button("Обновить устройства",[this]{if(!boot.isValid() && serial.isEmpty())refresh();else note("Сначала остановите Android.");})});
+        ram->setRange(1024,8192); ram->setSingleStep(128);
         ram->setValue(QSettings().value("ram",1280).toInt()); ram->setSuffix(" МБ");
         gpu->setObjectName("device");
         gpu->addItems({"auto","host","software"});
         gpu->setCurrentText(QSettings().value("gpu","auto").toString());
-        row(form,{new QLabel("Память"),ram,new QLabel("Графика"),gpu,cold});
+        storage->setObjectName("device");
+        cores->setRange(1,qBound(1,QThread::idealThreadCount(),32));
+        cores->setValue(QSettings().value("cores",2).toInt());
+        for(int gb:{6,8,12,16,24,32,64,128}) storage->addItem(QString::number(gb)+" ГБ",gb);
+        row(form,{new QLabel("Ядра CPU"),cores,new QLabel("ОЗУ"),ram,new QLabel("Хранилище"),storage,useDisk});
+        row(form,{new QLabel("Графика"),gpu,cold,nullptr});
+        auto help=new QLabel("Ядра и ОЗУ изменятся при следующем запуске Android. Для смены диска остановите Android. Каждый объём открывает отдельный профиль со своими приложениями и данными.");
+        help->setWordWrap(true);form->addWidget(help);
+        connect(cores,&QSpinBox::valueChanged,this,[](int n){QSettings().setValue("cores",n);});
+        connect(useDisk,&QPushButton::clicked,this,[this]{
+            int gb=storage->currentData().toInt();
+            auto error=Setup::createDevice(gb);
+            if(!error.isEmpty()){QMessageBox::warning(this,"Хранилище",error);return;}
+            QSettings().setValue("device",Setup::deviceName(gb));
+            autoPending=true;
+            options->close();
+            refresh();
+        });
+        connect(&wallpaper,&QFutureWatcher<bool>::finished,this,[this]{
+            if(wallpaper.result()) {
+                QSettings().setValue("eclipse/"+wallpaperDevice,true);
+                note("Обои установлены · "+wallpaperDevice);
+            } else note("Не удалось установить обои. Повторим при следующем запуске.");
+        });
         night->setChecked(QSettings().value("darkAndroid",true).toBool());
         form->addWidget(night);
         connect(night,&QCheckBox::toggled,this,[this](bool on){
@@ -471,7 +527,7 @@ public:
         });
         form->addWidget(new QLabel("При памяти ниже 2560 МБ Vulkan и снимки состояния отключены."));
         auto journal=new QLabel("ЖУРНАЛ"); journal->setObjectName("heading");settings->addWidget(journal);
-        log->setReadOnly(true); log->setMaximumBlockCount(2000); settings->addWidget(log,1);
+        log->setReadOnly(true); log->setMaximumBlockCount(500); settings->addWidget(log,1);
         row(settings,{button("Прервать команду",[this]{cancelled=true;if(then)proc.kill();}),
             button("Очистить журнал",[this]{log->clear();}),nullptr,button("Готово",[this]{options->close();})});
         connect(ram,&QSpinBox::valueChanged,this,[](int n){QSettings().setValue("ram",n);});
@@ -491,13 +547,22 @@ public:
             if(online) deliver(); else start();
         });
         connect(devices,&QComboBox::currentTextChanged,this,[this](QString name){
+            if(!name.isEmpty()){
+                QSettings().setValue("device",name);
+                int gb=name.section('_',3).chopped(1).toInt();
+                storage->setCurrentIndex(storage->findData(gb?gb:6));
+            }
             serial.clear(); online=false; launchPlay=false; pending.clear(); apk.clear();
             apps=name.isEmpty()?QStringList():QSettings().value(cacheKey()).toStringList();
             showApps(); controls(); scanDevice();
         });
+        connect(devices,&QComboBox::activated,this,[this]{autoPending=true;controls();scanDevice();});
         connect(&clock,&QTimer::timeout,this,[this]{
+            // A live authenticated stream already identifies the running AVD.
+            if(online && screen->live())return;
+            if(isMinimized() && !boot.isValid())return;
             scanDevice();
-            if(online && !screen->live() && !then)
+            if(online && !screen->live() && !then && !isMinimized())
                 status->setText("Нет изображения. Остановите устройство и запустите его через androliz.");
         });
         connect(&scan,&QFutureWatcher<Library::Result>::finished,this,[this]{
@@ -506,11 +571,16 @@ public:
             bool changed=serial!=r.serial || online!=r.ready;
             serial=r.serial; online=r.ready;
             if(online) boot.invalidate();
-            if(online && changed) applyTheme();
+            if(autoPending){
+                autoPending=false;
+                if(serial.isEmpty() && !boot.isValid()){start();controls();return;}
+            }
+            if(online && changed){applyTheme();applyWallpaper();}
             if(boot.isValid() && boot.elapsed()>240000) {
                 boot.invalidate(); apk.clear();pending.clear();
                 status->setText("Проверьте журнал запуска в параметрах");
             }
+            if(!boot.isValid())clock.setInterval(online?4000:15000);
             controls();
             if(launchPlay && r.name=="androliz_play_35"){
                 launchPlay=false;
@@ -543,6 +613,7 @@ public:
             installing=false; controls();
             auto error=installer.result();
             if(!error.isEmpty()){ status->setText("Ошибка установки · см. параметры");note(error);options->show();return; }
+            autoPending=true;QSettings().setValue("device","androliz_play_35");
             note("Android установлен.");refresh();
         });
         connect(&proc,&QProcess::readyReadStandardOutput,this,[this]{read();});
@@ -559,6 +630,7 @@ public:
     ~androliz() override {
         cancelled=true;
         installer.waitForFinished();
+        wallpaper.waitForFinished();
         scan.waitForFinished();
         proc.disconnect(this);
         if (proc.state()!=QProcess::NotRunning) {proc.kill();proc.waitForFinished(2000);}
@@ -578,5 +650,13 @@ int main(int argc,char **argv) {
     androliz window;
     window.show();
     if (app.arguments().contains("--smoke-test")) QTimer::singleShot(500,&app,&QCoreApplication::quit);
+    QTimer poll;
+    if(app.arguments().contains("--integration-test")) {
+        QObject::connect(&poll,&QTimer::timeout,&app,[&]{
+            if(window.readyForTest()) app.quit();
+        });
+        poll.start(1000);
+        QTimer::singleShot(300000,&app,[&]{app.exit(2);});
+    }
     return app.exec();
 }

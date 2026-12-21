@@ -31,8 +31,16 @@ inline bool save(const QString &path, const QByteArray &data) {
     QSaveFile f(path);
     return f.open(QIODevice::WriteOnly) && f.write(data)==data.size() && f.commit();
 }
-inline QString createDevice() {
-    const QString home=avdHome(), path=home+"/androliz_play_35.avd", ini=home+"/androliz_play_35.ini";
+inline QString deviceName(int disk) {
+    return disk==6 ? QStringLiteral("androliz_play_35") : QString("androliz_play_35_%1G").arg(disk);
+}
+inline bool play(const QString &name) {
+    return name=="androliz_play_35" || name.contains(QRegularExpression("^androliz_play_35_[0-9]+G$"));
+}
+inline QString createDevice(int disk=6) {
+    if(disk<6 || disk>128) return "Недопустимый размер диска";
+    const auto name=deviceName(disk);
+    const QString home=avdHome(), path=home+"/"+name+".avd", ini=home+"/"+name+".ini";
     if (QFileInfo::exists(ini))
         return {}; // Never overwrite an existing AVD.
     if (!QDir().mkpath(home) || !QDir().mkdir(path))
@@ -41,9 +49,11 @@ inline QString createDevice() {
         "AvdId=androliz_play_35\navd.ini.displayname=androliz_play_35\nabi.type=x86_64\nhw.cpu.arch=x86_64\n"
         "hw.cpu.ncore=2\nhw.ramSize=1280\nvm.heapSize=192\nhw.lcd.width=480\nhw.lcd.height=854\n"
         "hw.lcd.vsync=30\nhw.lcd.density=220\nhw.keyboard=yes\nhw.mainKeys=no\nhw.gpu.enabled=yes\nhw.gpu.mode=auto\n"
-        "hw.camera.back=none\nhw.camera.front=none\nshowDeviceFrame=no\ndisk.dataPartition.size=4G\n"
+        "hw.camera.back=none\nhw.camera.front=none\nshowDeviceFrame=no\ndisk.dataPartition.size=6G\n"
         "image.sysdir.1=system-images/android-35/google_apis_playstore/x86_64/\n"
         "tag.id=google_apis_playstore\ntag.display=Google Play\nPlayStore.enabled=true\n";
+    config.replace("androliz_play_35",name.toUtf8());
+    config.replace("size=6G","size="+QByteArray::number(disk)+"G");
     if (!save(path+"/config.ini",config) ||
         !save(ini,"avd.ini.encoding=UTF-8\npath="+QDir::toNativeSeparators(path).toUtf8()+"\ntarget=android-35\n")) {
         QFile::remove(path+"/config.ini");
