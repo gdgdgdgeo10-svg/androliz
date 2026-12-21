@@ -44,9 +44,13 @@ class androliz : public QWidget {
     QCheckBox *night = new QCheckBox("Тёмная тема Android в профилях androliz");
     void applyTheme() {
         if(!online || serial.isEmpty() || !managed()) return;
+        const auto key="appliedNight/"+devices->currentText();
+        const auto value=night->isChecked()?"yes":"no";
+        if(QSettings().value(key).toString()==value) return;
         auto job=new QProcess(this);
-        connect(job,&QProcess::finished,this,[this,job](int code,QProcess::ExitStatus exit){
+        connect(job,&QProcess::finished,this,[this,job,key,value](int code,QProcess::ExitStatus exit){
             if(code || exit!=QProcess::NormalExit) note("Не удалось переключить тему Android.");
+            else QSettings().setValue(key,value);
             job->deleteLater();
         });
         job->start(adb(),{"-s",serial,"shell","cmd","uimode","night",night->isChecked()?"yes":"no"});
@@ -96,18 +100,34 @@ class androliz : public QWidget {
     QStringList apps;
     QTimer clock;
     QElapsedTimer boot;
-    bool online=false;
+    bool online=false, stopping=false;
+    QString bootConfig;
+    QElapsedTimer shutdown;
+    QString profileDir() const {
+        return Setup::avdHome()+"/"+devices->currentText()+".avd";
+    }
+    void waitForShutdown() {
+        if(QFileInfo::exists(profileDir()+"/hardware-qemu.ini.lock") && shutdown.elapsed()<60000) {
+            QTimer::singleShot(400,this,[this]{waitForShutdown();});
+            return;
+        }
+        stopping=false;
+        status->setText(shutdown.elapsed()>=60000 ? "Проверьте журнал остановки" : "Android остановлен");
+        clock.setInterval(15000);
+        controls();
+    }
+    quint64 generation=0;
     bool launchPlay=false;
     QString cacheKey() const { return "apps/"+devices->currentText(); }
     void controls() {
-        bool busy=bool(then)||installing;
+        bool busy=bool(then)||installing||stopping;
         bool active=!serial.isEmpty()||boot.isValid();
         bool waiting=!online && (active || (autoPending && devices->count()>0));
         screen->setWaiting(waiting);
         useDisk->setEnabled(!active && !busy && Setup::play(devices->currentText()));
         bool available=devices->currentIndex()>=0 && QFileInfo::exists(adb());
         panel->setEnabled(!busy);
-        screen->attach(active?devices->currentText():QString());
+        screen->attach(online?devices->currentText():QString());
         market->setEnabled(!busy && !boot.isValid() && (!active || online));
         launch->setIcon(Style::icon(active?"stop":"start",QColor("#ffffff")));
         launch->setVisible(!available || active);
@@ -117,7 +137,7 @@ class androliz : public QWidget {
         install->setEnabled(!busy && available && !boot.isValid() && (!active||online));
         keys->setEnabled(!busy && online);
         grid->setEnabled(!busy && (!active||online));
-        state->setText(installing?"Установка":online?"●  В сети":waiting?"Запуск…":"Не в сети");
+        state->setText(stopping?"Остановка…":installing?"Установка":online?"●  В сети":waiting?"Запуск…":"Не в сети");
         state->setStyleSheet(online?"color:#eeeeee":"color:#a7a7a7");
     }
     void showApps() {
@@ -152,30 +172,43 @@ class androliz : public QWidget {
         grid->setVisible(grid->count()!=0);
     }
     void scanDevice() {
-        if(scan.isRunning()||then||installing||devices->currentText().isEmpty()||!QFileInfo::exists(adb())) return;
+        if(stopping||scan.isRunning()||then||installing||devices->currentText().isEmpty()||!QFileInfo::exists(adb())) return;
         scan.setFuture(QtConcurrent::run(Library::detect,adb(),devices->currentText()));
     }
+    QPointer<QProcess> listing;
     void readApps() {
-        if(!online||then||installing) return;
-        run(adb(),{"-s",serial,"shell","pm","list","packages","-3"},[this](QString list){
-            QStringList custom;
-            for(auto line:list.split('\n')) if(line.startsWith("package:")) custom<<line.mid(8).trimmed();
+        if(!online || installing) return;
+        if(listing) listing->kill();
+        auto job=new QProcess(this);
+        listing=job;
+        const auto session=generation;
+        connect(job,&QProcess::finished,this,[this,job,session](int code,QProcess::ExitStatus exit){
+            job->deleteLater();
+            if(listing!=job || !online || session!=generation) return;
+            listing=nullptr;
+            QStringList found,custom;
+            const auto result=QString::fromUtf8(job->readAllStandardOutput());
+            for(auto line:result.split('\n')){
+                if(line.startsWith("package:")){custom<<line.mid(8).trimmed();continue;}
+                auto name=line.section('/',0,0).trimmed();
+                if(line.contains('/') && name.contains(QRegularExpression("^[a-zA-Z0-9_]+([.][a-zA-Z0-9_]+)+$"))
+                   && !found.contains(name)) found<<name;
+            }
+            if(code || exit!=QProcess::NormalExit || found.isEmpty()){
+                note("Список приложений недоступен. Повторите обновление.");return;
+            }
+            apps=found;
             QSettings().setValue(cacheKey()+"/installed",custom);
-            run(adb(),{"-s",serial,"shell","cmd","package","query-activities","--brief","--components",
-                "-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER"},[this](QString result){
-                QStringList found;
-                for(auto line:result.split('\n')) {
-                    auto name=line.section('/',0,0).trimmed();
-                    if(line.contains('/') && name.contains(QRegularExpression("^[a-zA-Z0-9_]+([.][a-zA-Z0-9_]+)+$"))
-                       && !found.contains(name)) found<<name;
-                }
-                if(found.isEmpty()) { status->setText("Список приложений недоступен"); return; }
-                apps=found;
-                QSettings().setValue(cacheKey(),apps);
-                showApps();
-                status->setText("Перетащите APK в окно для установки");
-            });
+            QSettings().setValue(cacheKey(),apps);
+            showApps();
+            if(!then) status->setText("Перетащите APK в окно для установки");
         });
+        connect(job,&QProcess::errorOccurred,job,[job](QProcess::ProcessError error){
+            if(error==QProcess::FailedToStart) job->deleteLater();
+        });
+        QTimer::singleShot(30000,job,[job]{if(job->state()!=QProcess::NotRunning) job->kill();});
+        job->start(adb(),{"-s",serial,"shell","pm list packages -3 && cmd package query-activities "
+                    "--brief --components -a android.intent.action.MAIN -c android.intent.category.LAUNCHER"});
     }
     void deliver() {
         if(!online || then || installing) return;
@@ -317,13 +350,24 @@ class androliz : public QWidget {
         }));
     }
     void start() {
-        if (boot.isValid() || devices->currentIndex()<0 || installing || then || !serial.isEmpty()) return;
+        if (stopping || boot.isValid() || devices->currentIndex()<0 || installing || then || !serial.isEmpty()) return;
         QStringList args{"-no-window","-grpc-use-token","-avd",devices->currentText(),"-memory",QString::number(ram->value()),
                          "-cores",QString::number(cores->value()),"-gpu",gpu->currentText()};
-        if (ram->value()<2560) {
-            args << "-lowram" << "-no-snapshot" << "-no-boot-anim" << "-feature" << "-Vulkan";
-            note("Экономия памяти · снимки состояния и Vulkan отключены.");
-        } else if (cold->isChecked()) args << "-no-snapshot-load";
+        if (ram->value()<2560)
+            args << "-lowram" << "-no-boot-anim" << "-feature" << "-Vulkan";
+        const QString key="quickBoot/"+devices->currentText();
+        const QStorageInfo disk(profileDir());
+        const bool enoughSpace=!disk.isValid() || disk.bytesAvailable()>(ram->value()+512LL)*1048576;
+        bootConfig.clear();
+        if(managed() && enoughSpace){
+            bootConfig=args.join(' ');
+            // Never reuse a snapshot after a failed launch or hardware change.
+            const bool restore=!cold->isChecked() && QSettings().value(key).toString()==bootConfig
+                && QFileInfo::exists(profileDir()+"/snapshots/default_boot/snapshot.pb");
+            if(!restore) args << "-no-snapshot-load";
+            note(restore?"Быстрый запуск из снимка":"Холодный старт · снимок сохранится при остановке");
+        } else if(ram->value()<2560 || !enoughSpace) args << "-no-snapshot";
+        else if(cold->isChecked()) args << "-no-snapshot-load";
         QProcess vm;
         vm.setProgram(emulator());
         vm.setArguments(args);
@@ -334,7 +378,8 @@ class androliz : public QWidget {
         vm.setStandardOutputFile(path,QIODevice::Append);
         vm.setProcessChannelMode(QProcess::MergedChannels);
         if (vm.startDetached()) {
-            boot.start(); clock.setInterval(3000); controls(); screen->setFocus();
+            if(managed()) QSettings().remove(key);
+            boot.start(); clock.setInterval(1500); controls(); screen->setFocus();
             note("Запуск "+devices->currentText()+" · "+path);
             status->setText(QString("%1 яд.  ·  %2 МБ ОЗУ").arg(cores->value()).arg(ram->value()));
         } else {pending.clear(); apk.clear(); status->setText(vm.errorString());}
@@ -525,7 +570,7 @@ public:
             QSettings().setValue("darkAndroid",on);
             applyTheme();
         });
-        form->addWidget(new QLabel("При памяти ниже 2560 МБ Vulkan и снимки состояния отключены."));
+        form->addWidget(new QLabel("Быстрый запуск сохраняет состояние при остановке. Холодный старт пропускает снимок."));
         auto journal=new QLabel("ЖУРНАЛ"); journal->setObjectName("heading");settings->addWidget(journal);
         log->setReadOnly(true); log->setMaximumBlockCount(500); settings->addWidget(log,1);
         row(settings,{button("Прервать команду",[this]{cancelled=true;if(then)proc.kill();}),
@@ -567,15 +612,18 @@ public:
         });
         connect(&scan,&QFutureWatcher<Library::Result>::finished,this,[this]{
             auto r=scan.result();
-            if(r.name!=devices->currentText() || then || installing) return;
+            if(stopping || r.name!=devices->currentText() || then || installing) return;
             bool changed=serial!=r.serial || online!=r.ready;
             serial=r.serial; online=r.ready;
-            if(online) boot.invalidate();
+            if(online && boot.isValid()){
+                if(!bootConfig.isEmpty()) QSettings().setValue("quickBoot/"+r.name,bootConfig);
+                note(QString("Android готов за %1 с").arg(boot.elapsed()/1000.,0,'f',1));
+                boot.invalidate();
+            }
             if(autoPending){
                 autoPending=false;
                 if(serial.isEmpty() && !boot.isValid()){start();controls();return;}
             }
-            if(online && changed){applyTheme();applyWallpaper();}
             if(boot.isValid() && boot.elapsed()>240000) {
                 boot.invalidate(); apk.clear();pending.clear();
                 status->setText("Проверьте журнал запуска в параметрах");
@@ -590,10 +638,20 @@ public:
             }
             if(online && changed) {
                 screen->setFocus();
-                if(!pending.isEmpty() || !apk.isEmpty()) {
-                    deliver();
-                    QTimer::singleShot(5500,this,[this]{if(online&&!then)readApps();});
-                } else readApps();
+                status->setText("Android готов");
+                const auto session=++generation;
+                if(!pending.isEmpty() || !apk.isEmpty()) deliver();
+                // Do not compete with the launcher for CPU during first draw.
+                QTimer::singleShot(2000,this,[this,session]{
+                    if(online && generation==session) applyTheme();
+                });
+                QTimer::singleShot(7000,this,[this,session]{
+                    if(online && generation==session) applyWallpaper();
+                });
+                if(apps.isEmpty()) readApps();
+                else QTimer::singleShot(14000,this,[this,session]{
+                    if(online && generation==session) readApps();
+                });
             }
         });
         if (!qApp->arguments().contains("--smoke-test")) clock.start(4000);
@@ -603,7 +661,10 @@ public:
             QString id=serial;
             if(QMessageBox::question(this,"androliz","Остановить "+devices->currentText()+"?") == QMessageBox::Yes && id==serial)
                 run(adb(),{"-s",id,"emu","kill"},[this](QString){
-                    pending.clear(); apk.clear(); online=false; serial.clear(); boot.invalidate(); controls();
+                    pending.clear(); apk.clear(); online=false; serial.clear(); boot.invalidate();
+                    stopping=true; shutdown.start(); controls();
+                    status->setText("Завершение работы Android…");
+                    waitForShutdown();
                 });
         });
         connect(install,&QPushButton::clicked,this,[this]{
@@ -629,6 +690,7 @@ public:
     }
     ~androliz() override {
         cancelled=true;
+        if(listing){listing->disconnect(this);listing->kill();listing->waitForFinished(1000);}
         installer.waitForFinished();
         wallpaper.waitForFinished();
         scan.waitForFinished();

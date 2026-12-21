@@ -46,7 +46,7 @@ jobs:
           sudo apt-get install -y qt6-base-dev libpulse0 libglu1-mesa
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" "system-images;android-35;google_apis_playstore;x86_64"
           "$ANDROID_HOME/emulator/emulator" -accel-check
-      - name: Boot via androliz and verify frames, wallpaper and Play Store
+      - name: Test cold boot, Home, Settings, Play Store and Quick Boot
         run: |
           g++ -std=c++17 -fPIC tests/storage.cpp -o check-storage $(pkg-config --cflags --libs Qt6Core)
           ./check-storage
@@ -55,20 +55,7 @@ jobs:
           ./androliz --install-sdk --accept-android-sdk-license
           mkdir -p ~/.config/androliz
           printf '[General]\ngpu=software\nram=2048\ncores=2\n' > ~/.config/androliz/androliz.conf
-          export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          trap 'adb -e emu kill || true' EXIT
-          timeout 390 ./androliz --integration-test || {
-            tail -80 ~/.local/share/androliz/androliz/emulator.log || true
-            adb devices
-            adb -e shell getprop sys.boot_completed || true
-            adb -e logcat -d -s androliz:E AndroidRuntime:E | tail -50 || true
-            cat ~/.config/androliz/androliz.conf
-            exit 1
-          }
-          adb -e shell df -h /data
-          adb -e shell pm path com.android.vending | grep package:
-          adb -e shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p com.android.vending | tee play.log
-          grep -q 'Status: ok' play.log
+          bash tests/boot.sh
   arch:
     needs: wallpaper
     runs-on: ubuntu-latest
@@ -176,5 +163,5 @@ jobs:
           (cd windows && zip -qr ../androliz-Windows-x64.zip .)
           sha256sum androliz-x86_64.pkg.tar.zst androliz-Windows-x64.zip > SHA256SUMS
           gh release create "$tag" --target "$GITHUB_SHA" --title "androliz $tag" \
-            --notes 'Автозапуск Android, обои с затмением, настройка ядер, ОЗУ и отдельных дисков. Экономия ресурсов при сворачивании. Arch Linux x86_64 и Windows x64. При первом запуске подтвердите условия Android SDK для загрузки Android 15 с Google Play. Управление в окне androliz, полноэкранный режим по F11. Инструкция по установке в README.' \
+            --notes 'Быстрый повторный запуск Android из снимка, фоновое обновление библиотеки и проверка готовности рабочего стола. Arch Linux x86_64 и Windows x64. При первом запуске подтвердите условия Android SDK для загрузки Android 15 с Google Play. Управление в окне androliz, полноэкранный режим по F11. Инструкция по установке в README.' \
             androliz-x86_64.pkg.tar.zst androliz-Windows-x64.zip SHA256SUMS

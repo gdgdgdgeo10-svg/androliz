@@ -42,8 +42,12 @@ inline Result detect(QString adb,QString name) {
         auto serial=parts.first();
         if(call(adb,{"-s",serial,"emu","avd","name"}).section('\n',0,0).trimmed()!=name) continue;
         state.serial=serial;
-        state.ready=call(adb,{"-s",serial,"shell","getprop","sys.boot_completed"})=="1" &&
-                    call(adb,{"-s",serial,"shell","am","get-started-user-state","0"})=="RUNNING_UNLOCKED";
+        // ADB becomes available before SystemUI. Wait for a focused guest
+        // window, without forcing Home over an app restored by Quick Boot.
+        const auto info=call(adb,{"-s",serial,"shell",
+            "test \"$(getprop sys.boot_completed)\" = 1 && "
+            "am get-started-user-state 0 && dumpsys window | grep mCurrentFocus"},8000);
+        state.ready=info.startsWith("RUNNING_UNLOCKED") && info.contains("mCurrentFocus=Window{");
         break;
     }
     return state;
