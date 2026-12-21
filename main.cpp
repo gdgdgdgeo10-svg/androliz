@@ -336,7 +336,7 @@ class androliz : public QWidget {
         if (vm.startDetached()) {
             boot.start(); clock.setInterval(3000); controls(); screen->setFocus();
             note("Запуск "+devices->currentText()+" · "+path);
-            status->setText("Ожидание запуска…");
+            status->setText(QString("%1 яд.  ·  %2 МБ ОЗУ").arg(cores->value()).arg(ram->value()));
         } else {pending.clear(); apk.clear(); status->setText(vm.errorString());}
     }
 public:
@@ -549,7 +549,7 @@ public:
         connect(devices,&QComboBox::currentTextChanged,this,[this](QString name){
             if(!name.isEmpty()){
                 QSettings().setValue("device",name);
-                int gb=name.section('_',3).chopped(1).toInt();
+                int gb=name.endsWith('G') ? name.section('_',-1).chopped(1).toInt() : 6;
                 storage->setCurrentIndex(storage->findData(gb?gb:6));
             }
             serial.clear(); online=false; launchPlay=false; pending.clear(); apk.clear();

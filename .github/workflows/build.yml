@@ -48,11 +48,14 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -accel-check
       - name: Boot via androliz and verify frames, wallpaper and Play Store
         run: |
+          g++ -std=c++17 -fPIC tests/storage.cpp -o check-storage $(pkg-config --cflags --libs Qt6Core)
+          ./check-storage
           qmake6 androliz.pro
           make -j2
           ./androliz --install-sdk --accept-android-sdk-license
           mkdir -p ~/.config/androliz
           printf '[General]\ngpu=software\nram=2048\ncores=2\n' > ~/.config/androliz/androliz.conf
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
           trap 'adb -e emu kill || true' EXIT
           timeout 390 ./androliz --integration-test || {
             tail -80 ~/.local/share/androliz/androliz/emulator.log || true
