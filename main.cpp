@@ -107,12 +107,12 @@ class androliz : public QWidget {
         return Setup::avdHome()+"/"+devices->currentText()+".avd";
     }
     void waitForShutdown() {
-        if(QFileInfo::exists(profileDir()+"/hardware-qemu.ini.lock") && shutdown.elapsed()<60000) {
+        if(QFileInfo::exists(profileDir()+"/hardware-qemu.ini.lock") && shutdown.elapsed()<75000) {
             QTimer::singleShot(400,this,[this]{waitForShutdown();});
             return;
         }
         stopping=false;
-        status->setText(shutdown.elapsed()>=60000 ? "Проверьте журнал остановки" : "Android остановлен");
+        status->setText(shutdown.elapsed()>=75000 ? "Проверьте журнал остановки" : "Android остановлен");
         clock.setInterval(15000);
         controls();
     }
@@ -371,7 +371,11 @@ class androliz : public QWidget {
         QProcess vm;
         vm.setProgram(emulator());
         vm.setArguments(args);
-        vm.setProcessEnvironment(environment());
+        auto env=environment();
+        // On slower disks a compressed snapshot can exceed the SDK's 20 s default.
+        if(managed() && !env.contains("ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL"))
+            env.insert("ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL","60");
+        vm.setProcessEnvironment(env);
         auto dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
         QDir().mkpath(dir);
         auto path = dir+"/emulator.log";
@@ -604,10 +608,10 @@ public:
         connect(devices,&QComboBox::activated,this,[this]{autoPending=true;controls();scanDevice();});
         connect(&clock,&QTimer::timeout,this,[this]{
             // A live authenticated stream already identifies the running AVD.
-            if(online && screen->live())return;
+            if(online && (screen->live() || screen->starting()))return;
             if(isMinimized() && !boot.isValid())return;
             scanDevice();
-            if(online && !screen->live() && !then && !isMinimized())
+            if(online && !screen->live() && !screen->starting() && !then && !isMinimized())
                 status->setText("Нет изображения. Остановите устройство и запустите его через androliz.");
         });
         connect(&scan,&QFutureWatcher<Library::Result>::finished,this,[this]{

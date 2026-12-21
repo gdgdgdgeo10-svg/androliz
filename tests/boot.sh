@@ -27,8 +27,22 @@ boot() {
   timeout 350 ./androliz --integration-test
   home
   echo "$1 to interactive Home: $((SECONDS-start)) s" | tee -a "$GITHUB_STEP_SUMMARY"
+  timeout 15 adb -e exec-out screencap -p > "$1.png"
+  /usr/bin/python3 - "$1.png" <<'PYTHON'
+import sys
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("L")
+w, h = im.size
+assert im.crop((0,h//10,w,9*h//10)).getextrema()[1] > 18, "Empty Home frame"
+PYTHON
   timeout 30 adb -e shell am start -W -a android.settings.SETTINGS | tee settings.log
   grep -q 'Status: ok' settings.log
+  for i in {1..15}; do
+    focus=$(timeout 10 adb -e shell 'dumpsys window | grep mCurrentFocus' || true)
+    if [[ "$focus" == *com.android.settings* ]]; then break; fi
+    sleep 1
+  done
+  [[ "$focus" == *com.android.settings* ]]
   home
   timeout 10 adb -e logcat -b events -d -s am_anr > anr.log
   if grep -Eq 'com.android.systemui|nexuslauncher|android.launcher' anr.log; then cat anr.log; return 1; fi

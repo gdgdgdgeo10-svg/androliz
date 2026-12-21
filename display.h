@@ -66,6 +66,16 @@ class AndroidScreen : public QWidget {
     QImage frame;
     QTimer retry;
     bool waiting=false;
+    QTimer firstFrame;
+    // The launcher may own the window before it has drawn anything except
+    // Android's status/navigation bars. Inspect only the first frames.
+    static bool hasContent(const QImage &image) {
+        const int dx=qMax(1,image.width()/48), dy=qMax(1,image.height()/64);
+        for(int y=image.height()/10;y<image.height()*9/10;y+=dy)
+            for(int x=0;x<image.width();x+=dx)
+                if(qGray(image.pixel(x,y))>18) return true;
+        return false;
+    }
     bool paused=false;
     bool fallback=false;
     QByteArrayView shared;
@@ -165,7 +175,11 @@ class AndroidScreen : public QWidget {
             }
             if(!newest.isEmpty()){
                 auto img=Controller::image(newest,angle,shared);
-                if(!img.isNull()){frame=std::move(img);update();}
+                if(!img.isNull()){
+                    if(firstFrame.isActive() && hasContent(img)) firstFrame.stop();
+                    frame=std::move(img);
+                    if(!firstFrame.isActive()) update();
+                }
             }
             if(i)buf.remove(0,i);
         });
@@ -192,7 +206,7 @@ class AndroidScreen : public QWidget {
     }
     void mousePressEvent(QMouseEvent *e) override {
         if(!viewport().contains(e->position().toPoint())) return;
-        if(waiting)return;
+        if(waiting || starting())return;
         if(current.isEmpty()){if(wake)wake();return;}
         if(e->button()==Qt::RightButton){key("GoBack");return;}
         if(e->button()!=Qt::LeftButton||frame.isNull())return;
@@ -225,13 +239,13 @@ class AndroidScreen : public QWidget {
         }
         p.setPen(QPen(QColor("#484848"),1));p.setBrush(QColor("#090909"));
         p.drawRoundedRect(r.adjusted(-5,-5,5,5),14,14);
-        if(!waiting && !frame.isNull()) { p.drawImage(r,frame);return; }
+        if(!waiting && live()) { p.drawImage(r,frame);return; }
         p.translate(r.topLeft());p.scale(r.width()/480.,r.height()/854.);
         QPainterPath clip;clip.addRoundedRect(QRectF(0,0,480,854),14,14);p.setClipPath(clip);
         paintEclipse(p);
         auto font=p.font();
         font.setPixelSize(23);font.setWeight(QFont::Medium);p.setFont(font);p.setPen(Qt::white);
-        p.drawText(QRect(0,714,480,64),Qt::AlignCenter,waiting?"Ожидание запуска…":"Коснитесь экрана для запуска");
+        p.drawText(QRect(0,714,480,64),Qt::AlignCenter,(waiting || starting())?"Ожидание запуска…":"Коснитесь экрана для запуска");
     }
 public:
     void setWaiting(bool value) {
@@ -239,6 +253,9 @@ public:
     }
     std::function<void()> wake;
     AndroidScreen() {
+        // A legitimately black app must remain usable even if no new frame arrives.
+        firstFrame.setSingleShot(true);
+        connect(&firstFrame,&QTimer::timeout,this,[this]{update();});
         net.setProxy(QNetworkProxy::NoProxy);
         setMinimumSize(142,180);
         setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Expanding);
@@ -263,10 +280,15 @@ public:
         if(current==name)return;
         if(video){video->disconnect(this);video->abort();video=nullptr;}
         down=false;frame={};releaseBuffer();fallback=false;current=name;
-        if(!name.isEmpty())discover();
+        firstFrame.stop();
+        if(!name.isEmpty()){
+            firstFrame.start(15000);
+            discover();
+        }
         update();
     }
-    bool live() const { return !frame.isNull(); }
+    bool starting() const { return firstFrame.isActive(); }
+    bool live() const { return !starting() && !frame.isNull(); }
     void key(const QByteArray &name) {
         if(video && live())request("sendKey",Controller::integer(2,2)+Controller::bytes(4,name));
     }
