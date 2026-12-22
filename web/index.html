@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>androliz · Android 15</title>
+<link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
+</head><body data-state="boot">
+<header><div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="white"/><circle fill="none" cx="15" cy="17" r="6.5" stroke="black" stroke-width="4.5"/><path d="M22 9V22" stroke="black" stroke-width="4.5" stroke-linecap="round"/></svg>androliz</div>
+<span class="tag">WEB</span><div class="status"><i></i><span id="status" role="status">Подключение</span></div>
+<button id="help" title="Управление" aria-label="Управление"><svg><circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4.5 2.6C12 12.4 12 13 12 14m0 3v.1"/></svg></button>
+<button id="power" aria-label="Остановить Android" title="Остановить Android"><svg><path d="M12 2v10M6.5 5.7a8.6 8.6 0 1 0 11 0"/></svg></button></header>
+<main><div class="orbit"></div>
+<section class="device" aria-label="Виртуальный телефон">
+<div class="phone">
+<canvas id="screen" width="400" height="712" tabindex="0" aria-label="Экран Android"></canvas>
+<div id="cover"><div class="os">ANDROID 15</div><div class="loader"></div><strong id="message">Ожидание запуска…</strong><form id="unlock" hidden><input id="secret" type="password" placeholder="Ключ доступа" aria-label="Ключ доступа" required maxlength="64" autocomplete="off"><button>Войти</button></form><button id="restart">Подключиться</button></div>
+</div>
+<nav aria-label="Инструменты">
+<button data-op="play" title="Google Play" aria-label="Google Play"><svg><path d="M4 3.6Q4 2 5.6 2.9L21 11.4q1 .6 0 1.2L5.6 21.1Q4 22 4 20.4Z M5 3l12 12m-12 6L17 9"/></svg></button>
+<button data-op="settings" title="Настройки Android" aria-label="Настройки Android"><svg><circle cx="12" cy="12" r="3"/><path d="M10 2h4l.6 2.7 2 .9 2.5-1.2 2 3.5-2 2 .1 4.2 1.9 2-2 3.5-2.5-1.2-2 .9L14 22h-4l-.6-2.7-2-.9-2.5 1.2-2-3.5 1.9-2v-4.2l-1.9-2 2-3.5 2.5 1.2 2-.9Z"/></svg></button>
+<hr>
+<button data-key="GoBack" title="Назад · Esc" aria-label="Назад"><svg><path d="m15 5-7 7 7 7"/></svg></button>
+<button data-key="GoHome" title="Домой · Alt + H" aria-label="Домой"><svg><circle cx="12" cy="12" r="7"/></svg></button>
+<button data-key="AppSwitch" title="Недавние · Alt + R" aria-label="Недавние"><svg><rect x="5" y="5" width="14" height="14" rx="3"/></svg></button>
+<hr>
+<button id="shot" title="Снимок экрана" aria-label="Снимок экрана"><svg><path d="M3 7h4l2-3h6l2 3h4q1 0 1 2v9q0 2-2 2H4q-2 0-2-2V9q0-2 1-2Z"/><circle cx="12" cy="13" r="4"/></svg></button>
+<button id="full" title="На весь экран" aria-label="На весь экран"><svg><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
+</nav></section></main>
+<footer><span>Android 15</span><b>·</b><span id="size">Локальный профиль</span></footer>
+<dialog id="tips"><h2>Управление</h2><p>Клик — касание, перетаскивание — свайп. На сенсорном экране используй палец.</p><p>Для ввода нажми на поле Android и печатай на клавиатуре. Для русского текста используй экранную клавиатуру Android.</p><p>Esc — назад, Alt + H — домой, Alt + R — недавние приложения.</p><p>Кнопка питания останавливает весь профиль, в том числе в других окнах. Через 10 минут без открытой страницы сервер остановит запущенный им Android.</p>
+<form method="dialog"><button>Понятно</button></form></dialog>
+<dialog id="confirm"><h2>Остановить Android?</h2><p>Сеанс завершится во всех окнах этого профиля. Сохрани изменения в приложениях.</p><form method="dialog"><button>Отмена</button><button value="stop">Остановить</button></form></dialog>
+</body></html>

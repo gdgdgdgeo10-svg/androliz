@@ -287,6 +287,14 @@ public:
         }
         update();
     }
+    const QImage &pixels() const {return frame;}
+    void pointer(double x,double y,bool pressed){
+        if(!live()) return;
+        const auto r=viewport();
+        const auto pos=r.topLeft()+QPoint(int(x*r.width()),int(y*r.height()));
+        if(pressed || down) touch(pos,pressed?600:0);
+        down=pressed;
+    }
     bool starting() const { return firstFrame.isActive(); }
     bool live() const { return !starting() && !frame.isNull(); }
     void key(const QByteArray &name) {

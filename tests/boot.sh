@@ -64,3 +64,12 @@ mv "$log" cold.log
 boot Restored
 grep -i 'snapshot' "$log"
 grep -qi 'Successfully loaded snapshot' "$log"
+export ANDROLIZ_WEB_ORIGIN=https://private.example
+export ANDROLIZ_WEB_KEY_FILE="$RUNNER_TEMP/androliz-key"
+umask 077
+openssl rand -hex 32 > "$ANDROLIZ_WEB_KEY_FILE"
+./androliz --web &
+web_pid=$!
+trap 'kill "$web_pid" || true; adb -e emu kill || true' EXIT
+curl -fsS --retry 8 --retry-connrefused http://127.0.0.1:8787/ -o /dev/null
+/usr/bin/python3 tests/web.py

@@ -3,6 +3,7 @@
 #include "library.h"
 #include "display.h"
 #include "style.h"
+#include "web.h"
 #include <QtConcurrent/QtConcurrentRun>
 
 static QString binary(QString path) {
@@ -382,13 +383,91 @@ class androliz : public QWidget {
         vm.setStandardOutputFile(path,QIODevice::Append);
         vm.setProcessChannelMode(QProcess::MergedChannels);
         if (vm.startDetached()) {
+            owned=true;
             if(managed()) QSettings().remove(key);
             boot.start(); clock.setInterval(1500); controls(); screen->setFocus();
             note("Запуск "+devices->currentText()+" · "+path);
             status->setText(QString("%1 яд.  ·  %2 МБ ОЗУ").arg(cores->value()).arg(ram->value()));
         } else {pending.clear(); apk.clear(); status->setText(vm.errorString());}
     }
+    void stopDevice(const QString &id) {
+        run(adb(),{"-s",id,"emu","kill"},[this](QString){
+                    pending.clear(); apk.clear(); online=false; serial.clear(); boot.invalidate();
+                    owned=false; stopping=true; shutdown.start(); controls();
+                    status->setText("Завершение работы Android…");
+                    waitForShutdown();
+                });
+    }
+    const bool webMode=qApp->arguments().contains("--web");
+    bool requested=false,owned=false;
+    QTimer idle,releaseTouch;
+    double px=0,py=0;
+    WebServer server;
+    QJsonObject webAction(QJsonObject msg,QByteArray &jpeg) {
+        const auto op=msg["op"].toString();
+        if(op=="frame" || op=="start"){
+            idle.start();
+            if(!requested && !stopping && !then){
+                requested=true;
+                autoPending=true;
+                refresh();
+            }else if(op=="start" && !stopping && !then && !boot.isValid()){
+                autoPending=true;
+                if(devices->count()) scanDevice();else refresh();
+            }
+        }
+        if(op=="stop" && !serial.isEmpty() && !stopping && !then)stopDevice(serial);
+        const bool live=online && screen->live() && !stopping;
+        if(live){
+            if(op=="frame"){
+                const auto &image=screen->pixels();
+                auto id=QString::number(image.cacheKey());
+                if(msg["frame"].toString()!=id){
+                    QBuffer buffer(&jpeg);
+                    buffer.open(QIODevice::WriteOnly);
+                    image.save(&buffer,"JPEG",82);
+                }
+                return {{"state","live"},{"frame",id}};
+            }
+            if(op=="touch"){
+                px=qBound(0.,msg["x"].toDouble(),1.);
+                py=qBound(0.,msg["y"].toDouble(),1.);
+                bool press=msg["press"].toBool();
+                screen->pointer(px,py,press);
+                if(press)releaseTouch.start(3500);else releaseTouch.stop();
+            }
+            if(op=="key"){
+                auto k=msg["key"].toString();
+                static const QStringList keys={"GoBack","GoHome","AppSwitch","Enter","Backspace","Delete","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Tab"};
+                if(keys.contains(k) || (k.size()==1 && k[0].isPrint()))screen->key(k.toUtf8());
+            }
+            if(op=="play" || op=="settings"){
+                if(!then){pending=op=="play"?"com.android.vending":"com.android.settings";deliver();}
+            }
+        }
+        QString mode=stopping?"stopping":live?"live":online||boot.isValid()||!serial.isEmpty()||then?"boot":!devices->count()?"missing":autoPending?"boot":"off";
+        return {{"state",mode}};
+    }
 public:
+    bool serve() {
+        first=false;
+        autoPending=false;
+        idle.setSingleShot(true);
+        idle.setInterval(10*60*1000);
+        connect(&idle,&QTimer::timeout,this,[this]{
+            if(owned && online && !serial.isEmpty() && !stopping && !then){
+                requested=false;
+                stopDevice(serial);
+            }
+        });
+        releaseTouch.setSingleShot(true);
+        connect(&releaseTouch,&QTimer::timeout,this,[this]{screen->pointer(px,py,false);});
+        QImage art(480,854,QImage::Format_RGB32);
+        QPainter p(&art);p.setRenderHint(QPainter::Antialiasing);paintEclipse(p);p.end();
+        QBuffer buf(&server.art);buf.open(QIODevice::WriteOnly);art.save(&buf,"JPEG",94);
+        server.action=[this](QJsonObject msg,QByteArray &frame){return webAction(msg,frame);};
+        return server.open();
+    }
     bool readyForTest() const {
         return online && screen->live() && apps.contains("com.android.vending")
             && QSettings().value("eclipse/"+devices->currentText()).toBool();
@@ -618,6 +697,7 @@ public:
             auto r=scan.result();
             if(stopping || r.name!=devices->currentText() || then || installing) return;
             bool changed=serial!=r.serial || online!=r.ready;
+            if(!serial.isEmpty() && r.serial!=serial) owned=false;
             serial=r.serial; online=r.ready;
             if(online && boot.isValid()){
                 if(!bootConfig.isEmpty()) QSettings().setValue("quickBoot/"+r.name,bootConfig);
@@ -664,12 +744,7 @@ public:
             if(serial.isEmpty()){start();return;}
             QString id=serial;
             if(QMessageBox::question(this,"androliz","Остановить "+devices->currentText()+"?") == QMessageBox::Yes && id==serial)
-                run(adb(),{"-s",id,"emu","kill"},[this](QString){
-                    pending.clear(); apk.clear(); online=false; serial.clear(); boot.invalidate();
-                    stopping=true; shutdown.start(); controls();
-                    status->setText("Завершение работы Android…");
-                    waitForShutdown();
-                });
+                stopDevice(id);
         });
         connect(install,&QPushButton::clicked,this,[this]{
             addApk(QFileDialog::getOpenFileName(this,"Установить APK",{},"Android (*.apk)"));
@@ -690,7 +765,7 @@ public:
             note(proc.errorString());
             if (error == QProcess::FailedToStart) finish(false);
         });
-        if(qApp->arguments().contains("--smoke-test")) { controls(); showApps(); } else refresh();
+        if(webMode || qApp->arguments().contains("--smoke-test")) { controls(); showApps(); } else refresh();
     }
     ~androliz() override {
         cancelled=true;
@@ -703,6 +778,7 @@ public:
     }
 };
 int main(int argc,char **argv) {
+    for(int i=1;i<argc;++i)if(QByteArray(argv[i])=="--web")qputenv("QT_QPA_PLATFORM","offscreen");
     QApplication app(argc,argv);
     app.setStyle("Fusion");
     app.setOrganizationName("androliz");
@@ -714,6 +790,11 @@ int main(int argc,char **argv) {
         return error.isEmpty()?0:1;
     }
     androliz window;
+    if(app.arguments().contains("--web")){
+        if(!window.serve()){qWarning("Check port 8787, HTTPS origin and key file");return 1;}
+        QTextStream(stdout)<<"http://127.0.0.1:8787/"<<Qt::endl;
+        return app.exec();
+    }
     window.show();
     if (app.arguments().contains("--smoke-test")) QTimer::singleShot(500,&app,&QCoreApplication::quit);
     QTimer poll;
