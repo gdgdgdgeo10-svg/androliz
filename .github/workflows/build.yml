@@ -25,7 +25,7 @@ jobs:
           if-no-files-found: error
   android:
     needs: wallpaper
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 18
     env:
       QT_QPA_PLATFORM: offscreen
@@ -61,6 +61,22 @@ jobs:
           name: androliz-Ubuntu
           path: androliz
           if-no-files-found: error
+  ubuntu-runtime:
+    needs: android
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: androliz-Ubuntu
+      - name: Test release binary with documented Ubuntu 24.04 runtime
+        run: |
+          apt-get update -qq
+          apt-get install -y libqt6widgets6 libqt6concurrent6 libqt6network6 libqt6gui6 libarchive-tools libpulse0 libasound2t64 libnss3 libx11-6 libxcomposite1 libxcursor1 libxrandr2 libvulkan1 libgl1 libglu1-mesa curl openssl
+          chmod +x androliz
+          ./androliz --smoke-test
   arch:
     needs: wallpaper
     runs-on: ubuntu-latest
@@ -136,7 +152,7 @@ jobs:
           if-no-files-found: error
   publish:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: [arch, windows, android]
+    needs: [arch, windows, android, ubuntu-runtime]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -173,5 +189,5 @@ jobs:
           cp ubuntu/androliz androliz-ubuntu-x86_64
           sha256sum androliz-x86_64.pkg.tar.zst androliz-Windows-x64.zip androliz-ubuntu-x86_64 > SHA256SUMS
           gh release create "$tag" --target "$GITHUB_SHA" --title "androliz $tag" \
-            --notes 'Веб-режим androliz с управлением Android из браузера. Добавлена сборка для сервера Ubuntu x86_64. Arch Linux x86_64 и Windows x64. При первом запуске подтвердите условия Android SDK для загрузки Android 15 с Google Play. Управление в окне androliz, полноэкранный режим по F11. Инструкция по установке в README.' \
+            --notes 'Исправлена совместимость серверной сборки с Ubuntu 24.04 x86_64. Веб-режим androliz с управлением Android из браузера. Arch Linux x86_64 и Windows x64. При первом запуске подтвердите условия Android SDK для загрузки Android 15 с Google Play. Управление в окне androliz, полноэкранный режим по F11. Инструкция по установке в README.' \
             androliz-x86_64.pkg.tar.zst androliz-Windows-x64.zip androliz-ubuntu-x86_64 SHA256SUMS
