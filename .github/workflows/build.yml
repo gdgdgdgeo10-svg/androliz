@@ -52,6 +52,7 @@ jobs:
           ./check-storage
           qmake6 androliz.pro
           make -j2
+          bash tests/sdk-install.sh ./androliz
           ./androliz --install-sdk --accept-android-sdk-license
           mkdir -p ~/.config/androliz
           printf '[General]\ngpu=software\nram=2048\ncores=2\n' > ~/.config/androliz/androliz.conf
@@ -189,5 +190,5 @@ jobs:
           cp ubuntu/androliz androliz-ubuntu-x86_64
           sha256sum androliz-x86_64.pkg.tar.zst androliz-Windows-x64.zip androliz-ubuntu-x86_64 > SHA256SUMS
           gh release create "$tag" --target "$GITHUB_SHA" --title "androliz $tag" \
-            --notes 'Исправлена совместимость серверной сборки с Ubuntu 24.04 x86_64. Веб-режим androliz с управлением Android из браузера. Arch Linux x86_64 и Windows x64. При первом запуске подтвердите условия Android SDK для загрузки Android 15 с Google Play. Управление в окне androliz, полноэкранный режим по F11. Инструкция по установке в README.' \
+            --notes 'Исправлена проверка ускорения при установке Android SDK в нестандартный каталог. Поддержка Ubuntu 24.04 x86_64. Веб-режим androliz с управлением Android из браузера. Arch Linux x86_64 и Windows x64. При первом запуске подтвердите условия Android SDK для загрузки Android 15 с Google Play. Управление в окне androliz, полноэкранный режим по F11. Инструкция по установке в README.' \
             androliz-x86_64.pkg.tar.zst androliz-Windows-x64.zip androliz-ubuntu-x86_64 SHA256SUMS
