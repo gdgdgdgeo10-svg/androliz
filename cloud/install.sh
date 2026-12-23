@@ -12,7 +12,7 @@ umask 077
 dir="$HOME/.local/lib/androliz"
 mkdir -p "$dir" "$HOME/.config/androliz"
 cd "$dir"
-url=https://github.com/gdgdgdgeo10-svg/androliz/releases/download/v0.8.1
+url=https://github.com/gdgdgdgeo10-svg/androliz/releases/download/v0.8.2
 bin=androliz-ubuntu-x86_64
 for f in SHA256SUMS "$bin"; do
   curl -fsSL --retry 4 --proto '=https' "$url/$f" -o "$f"
@@ -25,5 +25,4 @@ fi
 if [[ ! -e access.key ]]; then openssl rand -hex 32 > access.key; fi
 chmod 600 access.key
 export QT_QPA_PLATFORM=offscreen
-./androliz --install-sdk --accept-android-sdk-license
-"$HOME/Android/Sdk/emulator/emulator" -accel-check
+./androliz --install-sdk --accept-android-sdk-license --check-acceleration

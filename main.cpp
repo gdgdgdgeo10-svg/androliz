@@ -785,9 +785,22 @@ int main(int argc,char **argv) {
     app.setApplicationName("androliz");
     if (app.arguments().contains("--install-sdk") && app.arguments().contains("--accept-android-sdk-license")) {
         std::atomic_bool stop{false};
-        auto error=Setup::install(defaultSdk(),stop,[](QString text){ QTextStream(stdout)<<text<<Qt::endl; });
-        if(!error.isEmpty()) QTextStream(stderr)<<error<<Qt::endl;
-        return error.isEmpty()?0:1;
+        const auto root=defaultSdk();
+        auto error=Setup::install(root,stop,[](QString text){ QTextStream(stdout)<<text<<Qt::endl; });
+        if(!error.isEmpty()) {
+            QTextStream(stderr)<<error<<Qt::endl;
+            return 1;
+        }
+        if(app.arguments().contains("--check-acceleration")) {
+            const auto emulator=binary(root+"/emulator/emulator");
+            const int code=QProcess::execute(emulator,{"-accel-check"});
+            if(code<0) {
+                QTextStream(stderr)<<"Не удалось выполнить проверку ускорения: "<<emulator<<Qt::endl;
+                return 1;
+            }
+            return code;
+        }
+        return 0;
     }
     androliz window;
     if(app.arguments().contains("--web")){
