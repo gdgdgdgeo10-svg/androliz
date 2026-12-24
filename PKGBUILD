@@ -1,5 +1,5 @@
 pkgname=androliz
-pkgver=0.8.2
+pkgver=0.8.3
 pkgrel=1
 pkgdesc="Native Qt manager for Android Emulator"
 arch=(x86_64)
