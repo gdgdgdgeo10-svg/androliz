@@ -400,13 +400,16 @@ class androliz : public QWidget {
     }
     const bool webMode=qApp->arguments().contains("--web");
     bool requested=false,owned=false;
+    const bool webIdleTest=qApp->arguments().contains("--web-idle-test");
+    const int webIdleInterval=webIdleTest?5000:10*60*1000;
+    const int webIdleRetry=webIdleTest?500:5000;
     QTimer idle,releaseTouch;
     double px=0,py=0;
     WebServer server;
     QJsonObject webAction(QJsonObject msg,QByteArray &jpeg) {
         const auto op=msg["op"].toString();
         if(op=="frame" || op=="start"){
-            idle.start();
+            idle.start(webIdleInterval);
             if(!requested && !stopping && !then){
                 requested=true;
                 autoPending=true;
@@ -453,12 +456,18 @@ public:
         first=false;
         autoPending=false;
         idle.setSingleShot(true);
-        idle.setInterval(10*60*1000);
+        idle.setTimerType(Qt::PreciseTimer);
         connect(&idle,&QTimer::timeout,this,[this]{
-            if(owned && online && !serial.isEmpty() && !stopping && !then){
+            // The idle deadline has expired. If this browser's emulator is
+            // still starting or ADB is busy, retry instead of losing it.
+            if(!owned || stopping) return;
+            if(online && !serial.isEmpty() && !then && !installing){
                 requested=false;
                 stopDevice(serial);
             }
+            // Ownership is cleared on successful stop or device replacement.
+            // A new frame/start request restores the full idle timeout.
+            idle.start(webIdleRetry);
         });
         releaseTouch.setSingleShot(true);
         connect(&releaseTouch,&QTimer::timeout,this,[this]{screen->pointer(px,py,false);});
