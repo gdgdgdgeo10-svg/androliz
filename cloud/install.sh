@@ -12,7 +12,7 @@ umask 077
 dir="$HOME/.local/lib/androliz"
 mkdir -p "$dir" "$HOME/.config/androliz"
 cd "$dir"
-url=https://github.com/gdgdgdgeo10-svg/androliz/releases/download/v0.8.3
+url=https://github.com/gdgdgdgeo10-svg/androliz/releases/download/v0.8.4
 bin=androliz-ubuntu-x86_64
 for f in SHA256SUMS "$bin"; do
   curl -fsSL --retry 4 --proto '=https' "$url/$f" -o "$f"

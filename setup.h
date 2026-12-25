@@ -27,6 +27,25 @@ inline QString avdHome() {
     auto base = qEnvironmentVariable("ANDROID_USER_HOME",QDir::homePath()+"/.android");
     return QDir::fromNativeSeparators(qEnvironmentVariable("ANDROID_AVD_HOME",base+"/avd"));
 }
+// The root AVD .ini can refer to an existing content directory on another disk.
+// Read the plain INI value without QSettings' escaping of native paths.
+inline QString profileDir(const QString &name) {
+    const auto home=avdHome();
+    QFile ini(QDir(home).filePath(name+".ini"));
+    if(ini.open(QIODevice::ReadOnly|QIODevice::Text)) {
+        QTextStream reader(&ini);
+        while(!reader.atEnd()) {
+            const auto line=reader.readLine();
+            const auto pos=line.indexOf('=');
+            if(pos<0 || line.left(pos).trimmed()!="path") continue;
+            const auto path=QDir::fromNativeSeparators(line.mid(pos+1).trimmed());
+            if(QDir::isAbsolutePath(path) && QFileInfo(path).isDir())
+                return QDir::cleanPath(path);
+            break;
+        }
+    }
+    return QDir(home).filePath(name+".avd");
+}
 inline bool save(const QString &path, const QByteArray &data) {
     QSaveFile f(path);
     return f.open(QIODevice::WriteOnly) && f.write(data)==data.size() && f.commit();
