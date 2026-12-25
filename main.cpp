@@ -105,7 +105,7 @@ class androliz : public QWidget {
     QString bootConfig;
     QElapsedTimer shutdown;
     QString profileDir() const {
-        return Setup::avdHome()+"/"+devices->currentText()+".avd";
+        return Setup::profileDir(devices->currentText());
     }
     void waitForShutdown() {
         if(QFileInfo::exists(profileDir()+"/hardware-qemu.ini.lock") && shutdown.elapsed()<75000) {
@@ -357,14 +357,15 @@ class androliz : public QWidget {
         if (ram->value()<2560)
             args << "-lowram" << "-no-boot-anim" << "-feature" << "-Vulkan";
         const QString key="quickBoot/"+devices->currentText();
-        const QStorageInfo disk(profileDir());
+        const auto content=profileDir();
+        const QStorageInfo disk(content);
         const bool enoughSpace=!disk.isValid() || disk.bytesAvailable()>(ram->value()+512LL)*1048576;
         bootConfig.clear();
         if(managed() && enoughSpace){
             bootConfig=args.join(' ');
             // Never reuse a snapshot after a failed launch or hardware change.
             const bool restore=!cold->isChecked() && QSettings().value(key).toString()==bootConfig
-                && QFileInfo::exists(profileDir()+"/snapshots/default_boot/snapshot.pb");
+                && QFileInfo::exists(content+"/snapshots/default_boot/snapshot.pb");
             if(!restore) args << "-no-snapshot-load";
             note(restore?"Быстрый запуск из снимка":"Холодный старт · снимок сохранится при остановке");
         } else if(ram->value()<2560 || !enoughSpace) args << "-no-snapshot";
