@@ -72,6 +72,10 @@ class androliz : public QWidget {
     }
     QWidget *panel = new QWidget;
     QProcess proc;
+    QTimer stopWatchdog;
+    bool stopTimedOut=false;
+    enum class StopCheck { None, Pending, Scanning };
+    StopCheck stopCheck=StopCheck::None;
     std::function<void(QString)> then;
     QString output;
     QString root() const { return QDir::fromNativeSeparators(sdk->text().trimmed()); }
@@ -121,7 +125,7 @@ class androliz : public QWidget {
     bool launchPlay=false;
     QString cacheKey() const { return "apps/"+devices->currentText(); }
     void controls() {
-        bool busy=bool(then)||installing||stopping;
+        bool busy=bool(then)||installing||stopping||stopCheck!=StopCheck::None;
         bool active=!serial.isEmpty()||boot.isValid();
         bool waiting=!online && (active || (autoPending && devices->count()>0));
         screen->setWaiting(waiting);
@@ -173,7 +177,9 @@ class androliz : public QWidget {
         grid->setVisible(grid->count()!=0);
     }
     void scanDevice() {
-        if(stopping||scan.isRunning()||then||installing||devices->currentText().isEmpty()||!QFileInfo::exists(adb())) return;
+        if(stopping||scan.isRunning()||then||installing||devices->currentText().isEmpty()||
+           (stopCheck==StopCheck::None && !QFileInfo::exists(adb()))) return;
+        if(stopCheck==StopCheck::Pending) stopCheck=StopCheck::Scanning;
         scan.setFuture(QtConcurrent::run(Library::detect,adb(),devices->currentText()));
     }
     QPointer<QProcess> listing;
@@ -212,7 +218,7 @@ class androliz : public QWidget {
                     "--brief --components -a android.intent.action.MAIN -c android.intent.category.LAUNCHER"});
     }
     void deliver() {
-        if(!online || then || installing) return;
+        if(!online || then || installing || stopCheck!=StopCheck::None) return;
         if(!apk.isEmpty()) {
             auto path=std::exchange(apk,QString());
             run(adb(),{"-s",serial,"install","-r",path},[this](QString result){
@@ -270,15 +276,21 @@ class androliz : public QWidget {
     }
     void finish(bool ok) {
         if (!then) return;
+        stopWatchdog.stop();
+        const bool verifyStop=std::exchange(stopTimedOut,false) && !ok;
+        if(verifyStop) stopCheck=StopCheck::Pending;
         read();
         auto callback = std::exchange(then, {});
         controls();
         status->setText(ok ? "" : "Ошибка · подробности в параметрах");
         if (ok) callback(output);
         else note("Команда не выполнена. Проверьте журнал и путь к SDK.");
+        // A timed-out client may already have delivered the stop request.
+        // Re-scan before any retry, never act on the old serial alone.
+        if(verifyStop) scanDevice();
     }
-    void run(QString file, QStringList args, std::function<void(QString)> callback = [](QString){}) {
-        if (then || installing) return;
+    void run(QString file, QStringList args, std::function<void(QString)> callback = [](QString){}, int timeout=0) {
+        if (then || installing || stopCheck!=StopCheck::None) return;
         if (!QFileInfo(file).isFile()) {
             note("Файл не найден — " + file);
             return;
@@ -290,6 +302,7 @@ class androliz : public QWidget {
         status->setText("Выполняется…");
         proc.setProcessEnvironment(environment());
         proc.setWorkingDirectory(QFileInfo(file).absolutePath());
+        if(timeout>0) stopWatchdog.start(timeout);
         proc.start(file, args);
         proc.closeWriteChannel();
     }
@@ -391,13 +404,16 @@ class androliz : public QWidget {
             status->setText(QString("%1 яд.  ·  %2 МБ ОЗУ").arg(cores->value()).arg(ram->value()));
         } else {pending.clear(); apk.clear(); status->setText(vm.errorString());}
     }
+    void completeStop() {
+        pending.clear(); apk.clear(); online=false; serial.clear(); boot.invalidate();
+        owned=false; stopping=true; shutdown.start(); controls();
+        status->setText("Завершение работы Android…");
+        waitForShutdown();
+    }
     void stopDevice(const QString &id) {
-        run(adb(),{"-s",id,"emu","kill"},[this](QString){
-                    pending.clear(); apk.clear(); online=false; serial.clear(); boot.invalidate();
-                    owned=false; stopping=true; shutdown.start(); controls();
-                    status->setText("Завершение работы Android…");
-                    waitForShutdown();
-                });
+        // Allow the emulator time to save its Quick Boot snapshot. Kill only
+        // the ADB client if it stops responding, not the emulator itself.
+        run(adb(),{"-s",id,"emu","kill"},[this](QString){completeStop();},webIdleTest?6000:90000);
     }
     const bool webMode=qApp->arguments().contains("--web");
     bool requested=false,owned=false;
@@ -411,11 +427,11 @@ class androliz : public QWidget {
         const auto op=msg["op"].toString();
         if(op=="frame" || op=="start"){
             idle.start(webIdleInterval);
-            if(!requested && !stopping && !then){
+            if(!requested && !stopping && !then && stopCheck==StopCheck::None){
                 requested=true;
                 autoPending=true;
                 refresh();
-            }else if(op=="start" && !stopping && !then && !boot.isValid()){
+            }else if(op=="start" && !stopping && !then && stopCheck==StopCheck::None && !boot.isValid()){
                 autoPending=true;
                 if(devices->count()) scanDevice();else refresh();
             }
@@ -462,7 +478,7 @@ public:
             // The idle deadline has expired. If this browser's emulator is
             // still starting or ADB is busy, retry instead of losing it.
             if(!owned || stopping) return;
-            if(online && !serial.isEmpty() && !then && !installing){
+            if(online && !serial.isEmpty() && !then && !installing && stopCheck==StopCheck::None){
                 requested=false;
                 stopDevice(serial);
             }
@@ -705,6 +721,25 @@ public:
         });
         connect(&scan,&QFutureWatcher<Library::Result>::finished,this,[this]{
             auto r=scan.result();
+            if(stopCheck==StopCheck::Pending){
+                // Discard a scan begun before the timed-out stop.
+                scanDevice();
+                return;
+            }
+            if(stopCheck==StopCheck::Scanning){
+                stopCheck=StopCheck::None;
+                if(r.name==devices->currentText() && r.serial.isEmpty()){
+                    if(r.listed && !r.connected.contains(serial)){
+                        completeStop();
+                    }else{
+                        // ADB may be unavailable or the guest may be offline.
+                        // Neither proves that the previous stop succeeded.
+                        stopCheck=StopCheck::Pending;
+                        QTimer::singleShot(webIdleRetry,this,[this]{if(stopCheck==StopCheck::Pending)scanDevice();});
+                    }
+                    return;
+                }
+            }
             if(stopping || r.name!=devices->currentText() || then || installing) return;
             bool changed=serial!=r.serial || online!=r.ready;
             if(!serial.isEmpty() && r.serial!=serial) owned=false;
@@ -765,6 +800,14 @@ public:
             if(!error.isEmpty()){ status->setText("Ошибка установки · см. параметры");note(error);options->show();return; }
             autoPending=true;QSettings().setValue("device","androliz_play_35");
             note("Android установлен.");refresh();
+        });
+        stopWatchdog.setSingleShot(true);
+        connect(&stopWatchdog,&QTimer::timeout,this,[this]{
+            if(then && proc.state()!=QProcess::NotRunning){
+                stopTimedOut=true;
+                note("ADB не ответил на команду остановки · проверяем устройство");
+                proc.kill();
+            }
         });
         connect(&proc,&QProcess::readyReadStandardOutput,this,[this]{read();});
         connect(&proc,&QProcess::readyReadStandardError,this,[this]{read();});

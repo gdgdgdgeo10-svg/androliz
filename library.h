@@ -5,6 +5,8 @@ namespace Library {
 struct Result {
     QString name, serial;
     bool ready=false;
+    bool listed=false;
+    QStringList connected;
 };
 inline QString call(QString adb,QStringList args,int timeout=4500) {
     QProcess p;
@@ -35,7 +37,15 @@ inline bool setWallpaper(QString adb, QString serial, QString name) {
 }
 inline Result detect(QString adb,QString name) {
     Result state{name,{},false};
-    for(auto line:call(adb,{"devices"}).split('\n')) {
+    const auto list=call(adb,{"devices"});
+    state.listed=list.startsWith("List of devices attached");
+    const auto lines=list.split('\n');
+    for(auto line:lines){
+        const auto parts=line.simplified().split(' ');
+        if(parts.size()>=2 && parts.first().contains(QRegularExpression("^emulator-[0-9]+$")))
+            state.connected<<parts.first();
+    }
+    for(auto line:lines) {
         auto parts=line.simplified().split(' ');
         if(parts.size()!=2 || parts.last()!="device" ||
            !parts.first().contains(QRegularExpression("^emulator-[0-9]+$"))) continue;
