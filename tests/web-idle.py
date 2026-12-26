@@ -20,6 +20,13 @@ def wait_for(predicate, timeout=12):
         time.sleep(0.1)
     raise AssertionError("Timed out waiting for fixture state")
 
+def process_gone(pid):
+    try:
+        os.kill(pid, 0)
+        return False
+    except ProcessLookupError:
+        return True
+
 def api(op):
     req = urllib.request.Request(url + "/api", json.dumps({"op": op}).encode(),
         {"Content-Type": "application/json", "Origin": url, "X-Androliz": "1"})
@@ -46,13 +53,35 @@ fi
         adb.write_text("""#!/bin/sh
 set -eu
 if [ "$1" = "devices" ]; then
+    if [ -e "$FIXTURE/transient-list-error" ] && [ -e "$FIXTURE/hung-pid" ] &&
+       ! kill -0 "$(cat "$FIXTURE/hung-pid")" 2>/dev/null && [ ! -e "$FIXTURE/list-failed" ]; then
+        touch "$FIXTURE/list-failed"
+        exit 1
+    fi
     echo "List of devices attached"
-    if [ -e "$FIXTURE/running" ]; then printf 'emulator-5554\\tdevice\\n'; fi
-elif [ "$1" = "-s" ] && [ "$2" = "emulator-5554" ]; then
+    if [ -e "$FIXTURE/running" ]; then
+        if [ -e "$FIXTURE/replaced" ]; then printf 'emulator-5556\\tdevice\\n';
+        else printf 'emulator-5554\\tdevice\\n'; fi
+    fi
+elif [ "$1" = "-s" ] && { [ "$2" = "emulator-5554" ] || [ "$2" = "emulator-5556" ]; }; then
+    serial="$2"
     shift 2
     case "$1 $2" in
-      "emu avd") echo fixture ;;
+      "emu avd")
+        echo fixture
+        if [ "$serial" = "emulator-5556" ]; then touch "$FIXTURE/replacement-detected"; fi ;;
       "emu kill")
+        if [ -e "$FIXTURE/hang" ] && [ ! -e "$FIXTURE/kill-in-flight" ]; then
+          touch "$FIXTURE/kill-in-flight"
+          if [ -e "$FIXTURE/hang-gone" ]; then
+            rm -f "$FIXTURE/running"
+          elif [ -e "$FIXTURE/hang-replaced" ]; then
+            touch "$FIXTURE/replaced"
+          fi
+          # exec ensures killing the client leaves no child process behind.
+          echo $$ > "$FIXTURE/hung-pid"
+          exec sleep 60
+        fi
         if [ -e "$FIXTURE/busy" ] && [ ! -e "$FIXTURE/failed-kill" ]; then
           touch "$FIXTURE/kill-in-flight"
           sleep 4
@@ -100,17 +129,47 @@ fi
                     assert not (root / "started").exists()
                     time.sleep(idle_seconds + 2)
                     assert not (root / "killed").exists(), "External emulator was stopped"
-                elif case == "busy":
+                elif case in ("busy", "hang", "hang-gone", "hang-replaced"):
                     wait_for(lambda: (root / "started").exists())
                     (root / "ready").touch()
                     wait_for(lambda: (root / "detected-ready").exists())
-                    (root / "busy").touch()
-                    # A stop command that fails after the idle deadline.
+                    if case == "busy":
+                        (root / "busy").touch()
+                    else:
+                        (root / "hang").touch()
+                        (root / case).touch()
+                        if case == "hang":
+                            (root / "transient-list-error").touch()
+                    lock = root / "avds/fixture.avd/hardware-qemu.ini.lock"
+                    if case == "hang-gone":
+                        lock.parent.mkdir(parents=True)
+                        lock.touch()
+                    # A stop command that fails or hangs across the idle deadline.
                     time.sleep(max(0, first + idle_seconds - 2 - time.monotonic()))
                     api("stop")
                     wait_for(lambda: (root / "kill-in-flight").exists())
-                    wait_for(lambda: (root / "failed-kill").exists())
-                    wait_for(lambda: (root / "killed").exists())
+                    if case != "busy":
+                        wait_for(lambda: (root / "hung-pid").exists())
+                        # Read after the shell writes the PID, not just creates the file.
+                        wait_for(lambda: (root / "hung-pid").read_text().strip())
+                        pid = int((root / "hung-pid").read_text())
+                        wait_for(lambda: process_gone(pid), timeout=12)
+                    if case == "busy":
+                        wait_for(lambda: (root / "failed-kill").exists())
+                        wait_for(lambda: (root / "killed").exists())
+                    elif case == "hang":
+                        wait_for(lambda: (root / "killed").exists(), timeout=20)
+                        assert (root / "list-failed").exists(), "Transient ADB failure was not exercised"
+                    elif case == "hang-gone":
+                        wait_for(lambda: api("status")["state"] == "stopping", timeout=20)
+                        assert lock.exists() and not (root / "killed").exists()
+                        lock.unlink()
+                        wait_for(lambda: api("status")["state"] == "off")
+                        assert not (root / "killed").exists(), "Stopped twice after first request succeeded"
+                    else:
+                        wait_for(lambda: (root / "replacement-detected").exists(), timeout=20)
+                        time.sleep(2)
+                        assert not (root / "killed").exists(), "Stopped replacement emulator"
                 else:
                     wait_for(lambda: (root / "started").exists())
                     # No more requests until the idle deadline has expired.
@@ -139,5 +198,5 @@ fi
                     server.kill()
                     server.wait()
 
-for case in ("deferred", "reset", "busy", "external"):
+for case in ("deferred", "reset", "busy", "hang", "hang-gone", "hang-replaced", "external"):
     fixture(case)
