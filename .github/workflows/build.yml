@@ -48,6 +48,8 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -accel-check
       - name: Test cold boot, Home, Settings, Play Store and Quick Boot
         run: |
+          version=$(sed -n 's/^pkgver=//p' PKGBUILD)
+          test -s "docs/releases/v${version}.md"
           g++ -std=c++17 -fPIC tests/storage.cpp -o check-storage $(pkg-config --cflags --libs Qt6Core)
           ./check-storage
           qmake6 androliz.pro
@@ -161,6 +163,12 @@ jobs:
       contents: write
     concurrency: release-main
     steps:
+      - name: Check out SHA-256 repository
+        shell: bash
+        run: |
+          git clone --no-checkout "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" .
+          git fetch origin "$GITHUB_REF"
+          git checkout --detach "$GITHUB_SHA"
       - uses: actions/download-artifact@v4
         with:
           name: androliz-Arch-x64
@@ -191,6 +199,10 @@ jobs:
           (cd windows && zip -qr ../androliz-Windows-x64.zip .)
           cp ubuntu/androliz androliz-ubuntu-x86_64
           sha256sum androliz-x86_64.pkg.tar.zst androliz-Windows-x64.zip androliz-ubuntu-x86_64 > SHA256SUMS
+          notes="docs/releases/$tag.md"
+          test -s "$notes"
+          cat "$notes" > RELEASE_NOTES.md
+          printf '\n\n%s\n' 'Поддержка Ubuntu 24.04 x86_64. Веб-режим androliz с управлением Android из браузера. Arch Linux x86_64 и Windows x64. При первом запуске подтвердите условия Android SDK для загрузки Android 15 с Google Play. Управление в окне androliz, полноэкранный режим по F11. Инструкция по установке в README.' >> RELEASE_NOTES.md
           gh release create "$tag" --target "$GITHUB_SHA" --title "androliz $tag" \
-            --notes 'Исправлены Quick Boot и ожидание остановки для AVD, перенесённых на другой диск. Поддержка Ubuntu 24.04 x86_64. Веб-режим androliz с управлением Android из браузера. Arch Linux x86_64 и Windows x64. При первом запуске подтвердите условия Android SDK для загрузки Android 15 с Google Play. Управление в окне androliz, полноэкранный режим по F11. Инструкция по установке в README.' \
+            --notes-file RELEASE_NOTES.md \
             androliz-x86_64.pkg.tar.zst androliz-Windows-x64.zip androliz-ubuntu-x86_64 SHA256SUMS

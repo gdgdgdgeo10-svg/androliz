@@ -11,6 +11,7 @@ import urllib.request
 app = str(Path(sys.argv[1]).resolve())
 url = "http://127.0.0.1:8787"
 idle_seconds = 5
+boot_seconds = 10
 
 def wait_for(predicate, timeout=12):
     until = time.monotonic() + timeout
@@ -69,6 +70,7 @@ elif [ "$1" = "-s" ] && { [ "$2" = "emulator-5554" ] || [ "$2" = "emulator-5556"
     case "$1 $2" in
       "emu avd")
         echo fixture
+        touch "$FIXTURE/serial-observed"
         if [ "$serial" = "emulator-5556" ]; then touch "$FIXTURE/replacement-detected"; fi ;;
       "emu kill")
         if [ -e "$FIXTURE/hang" ] && [ ! -e "$FIXTURE/kill-in-flight" ]; then
@@ -106,9 +108,10 @@ fi
                    ANDROID_HOME=str(sdk), ANDROID_SDK_ROOT=str(sdk),
                    ANDROID_AVD_HOME=str(root / "avds"), FIXTURE=str(root),
                    QT_QPA_PLATFORM="offscreen")
-        if case == "external":
+        if case in ("external", "unready-external"):
             (root / "running").touch()
-            (root / "ready").touch()
+            if case == "external":
+                (root / "ready").touch()
         with (root / "server.log").open("w+") as log:
             server = subprocess.Popen([app, "--web", "--web-idle-test"],
                                       env=env, stdout=log, stderr=log)
@@ -129,6 +132,31 @@ fi
                     assert not (root / "started").exists()
                     time.sleep(idle_seconds + 2)
                     assert not (root / "killed").exists(), "External emulator was stopped"
+                elif case in ("never-ready", "unready-reset", "unready-replaced", "unready-external"):
+                    if case != "unready-external":
+                        wait_for(lambda: (root / "started").exists())
+                    wait_for(lambda: (root / "serial-observed").exists())
+                    if case == "unready-external":
+                        assert not (root / "started").exists()
+                    if case == "unready-replaced":
+                        (root / "replaced").touch()
+                        wait_for(lambda: (root / "replacement-detected").exists())
+                    # No more frame/start requests; don't cut short the startup grace.
+                    time.sleep(max(0, first + idle_seconds + 1 - time.monotonic()))
+                    assert not (root / "killed").exists(), "Stopped before startup grace ended"
+                    if case == "unready-reset":
+                        # A new frame near the grace deadline postpones idle stop.
+                        time.sleep(max(0, first + boot_seconds - 2 - time.monotonic()))
+                        api("frame")
+                        fresh = time.monotonic()
+                        time.sleep(max(0, fresh + idle_seconds - 1 - time.monotonic()))
+                        assert not (root / "killed").exists(), "New frame did not reset deadline for unready guest"
+                    if case in ("never-ready", "unready-reset"):
+                        wait_for(lambda: (root / "killed").exists(), timeout=20)
+                        wait_for(lambda: api("status")["state"] == "off")
+                    else:
+                        time.sleep(max(0, first + boot_seconds + 4 - time.monotonic()))
+                        assert (root / "running").exists() and not (root / "killed").exists(), "Stopped external/replacement emulator"
                 elif case in ("busy", "hang", "hang-gone", "hang-replaced"):
                     wait_for(lambda: (root / "started").exists())
                     (root / "ready").touch()
@@ -198,5 +226,5 @@ fi
                     server.kill()
                     server.wait()
 
-for case in ("deferred", "reset", "busy", "hang", "hang-gone", "hang-replaced", "external"):
+for case in ("deferred", "reset", "busy", "hang", "hang-gone", "hang-replaced", "external", "never-ready", "unready-reset", "unready-replaced", "unready-external"):
     fixture(case)

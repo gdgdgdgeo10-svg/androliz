@@ -102,6 +102,7 @@ class androliz : public QWidget {
     QWidget *keys = new QWidget;
     QFutureWatcher<Library::Result> scan;
     QString serial, pending, apk;
+    QString idleProbeSerial;
     QStringList apps;
     QTimer clock;
     QElapsedTimer boot;
@@ -176,10 +177,11 @@ class androliz : public QWidget {
         empty->setVisible(grid->count()==0);
         grid->setVisible(grid->count()!=0);
     }
-    void scanDevice() {
+    void scanDevice(bool forIdleStop=false) {
         if(stopping||scan.isRunning()||then||installing||devices->currentText().isEmpty()||
            (stopCheck==StopCheck::None && !QFileInfo::exists(adb()))) return;
         if(stopCheck==StopCheck::Pending) stopCheck=StopCheck::Scanning;
+        idleProbeSerial=forIdleStop?serial:QString();
         scan.setFuture(QtConcurrent::run(Library::detect,adb(),devices->currentText()));
     }
     QPointer<QProcess> listing;
@@ -420,12 +422,14 @@ class androliz : public QWidget {
     const bool webIdleTest=qApp->arguments().contains("--web-idle-test");
     const int webIdleInterval=webIdleTest?5000:10*60*1000;
     const int webIdleRetry=webIdleTest?500:5000;
+    const int bootDeadline=webIdleTest?10000:240000;
     QTimer idle,releaseTouch;
     double px=0,py=0;
     WebServer server;
     QJsonObject webAction(QJsonObject msg,QByteArray &jpeg) {
         const auto op=msg["op"].toString();
         if(op=="frame" || op=="start"){
+            idleProbeSerial.clear();
             idle.start(webIdleInterval);
             if(!requested && !stopping && !then && stopCheck==StopCheck::None){
                 requested=true;
@@ -478,9 +482,15 @@ public:
             // The idle deadline has expired. If this browser's emulator is
             // still starting or ADB is busy, retry instead of losing it.
             if(!owned || stopping) return;
-            if(online && !serial.isEmpty() && !then && !installing && stopCheck==StopCheck::None){
-                requested=false;
-                stopDevice(serial);
+            if(!serial.isEmpty() && !then && !installing && stopCheck==StopCheck::None){
+                if(online){
+                    requested=false;
+                    stopDevice(serial);
+                }else if(!boot.isValid()){
+                    // The startup grace period has expired without a ready UI.
+                    // Confirm the same AVD and serial in a new scan before stopping.
+                    scanDevice(true);
+                }
             }
             // Ownership is cleared on successful stop or device replacement.
             // A new frame/start request restores the full idle timeout.
@@ -721,6 +731,7 @@ public:
         });
         connect(&scan,&QFutureWatcher<Library::Result>::finished,this,[this]{
             auto r=scan.result();
+            const auto idleProbe=std::exchange(idleProbeSerial,QString());
             if(stopCheck==StopCheck::Pending){
                 // Discard a scan begun before the timed-out stop.
                 scanDevice();
@@ -753,11 +764,19 @@ public:
                 autoPending=false;
                 if(serial.isEmpty() && !boot.isValid()){start();controls();return;}
             }
-            if(boot.isValid() && boot.elapsed()>240000) {
+            if(boot.isValid() && boot.elapsed()>bootDeadline) {
                 boot.invalidate(); apk.clear();pending.clear();
                 status->setText("Проверьте журнал запуска в параметрах");
             }
             if(!boot.isValid())clock.setInterval(online?4000:15000);
+            // No frame/start arrived during this probe, startup has expired,
+            // and detection still reports the previously known owned serial.
+            if(owned && !online && !boot.isValid() && !idleProbe.isEmpty() &&
+               r.listed && r.serial==idleProbe && r.connected.contains(idleProbe)){
+                requested=false;
+                stopDevice(r.serial);
+                return;
+            }
             controls();
             if(launchPlay && r.name=="androliz_play_35"){
                 launchPlay=false;
