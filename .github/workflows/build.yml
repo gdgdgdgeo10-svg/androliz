@@ -50,6 +50,7 @@ jobs:
         run: |
           version=$(sed -n 's/^pkgver=//p' PKGBUILD)
           test -s "docs/releases/v${version}.md"
+          python3 tests/arch-install.py install.sh
           g++ -std=c++17 -fPIC tests/storage.cpp -o check-storage $(pkg-config --cflags --libs Qt6Core)
           ./check-storage
           qmake6 androliz.pro
