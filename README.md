@@ -60,7 +60,7 @@ curl -fsSL https://raw.githubusercontent.com/gdgdgdgeo10-svg/androliz/main/insta
 
 ## Windows 10/11 x64
 
-[Скачайте ZIP](https://github.com/gdgdgdgeo10-svg/androliz/releases/latest/download/androliz-Windows-x64.zip), распакуйте всю папку и откройте **androliz.exe**. Используются системные curl.exe и tar.exe. Для ускорения включите компонент Windows Hypervisor Platform и перезагрузите компьютер.
+[Скачайте ZIP](https://github.com/gdgdgdgeo10-svg/androliz/releases/latest/download/androliz-Windows-x64.zip) и полностью распакуйте архив. Если на компьютере ещё нет совместимого [Microsoft Visual C++ Redistributable (x64)](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist), запустите `vc_redist.x64.exe` из распакованной папки и завершите установку. Затем откройте **androliz.exe**. Используются системные curl.exe и tar.exe. Для ускорения включите компонент Windows Hypervisor Platform и перезагрузите компьютер.
 
 ## Первый запуск
 
